@@ -65,12 +65,27 @@ jobs:
         with:
           targets: ${{ matrix.target }}
 
+      # Windows: 配置 MSVC 环境
       - name: Setup MSVC
         if: runner.os == 'Windows'
         uses: ilammy/msvc-dev-cmd@v1
         with:
           arch: ${{ matrix.msvc }}
 
+      # Windows: 删掉 Git 自带的 Unix 风格 link.exe，避免抢占 MSVC 链接器
+      - name: Remove Git's link.exe (Windows only)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $gitLink = "C:\Program Files\Git\usr\bin\link.exe"
+          if (Test-Path $gitLink) {
+            Remove-Item $gitLink -Force
+            Write-Host "Removed $gitLink"
+          } else {
+            Write-Host "Git link.exe not found, nothing to remove"
+          }
+
+      # Linux arm64: 安装交叉链接器
       - name: Install cross linker (Linux arm64)
         if: runner.os == 'Linux' && matrix.arch == 'arm64'
         run: |
@@ -78,7 +93,22 @@ jobs:
           sudo apt-get install -y gcc-aarch64-linux-gnu
           echo "CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER=aarch64-linux-gnu-gcc" >> $GITHUB_ENV
 
-      - name: Build
+      # 构建：Windows 用 pwsh（避免 Git bash 的 PATH 污染），其他用 bash
+      - name: Build (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        env:
+          BUILD_TARGET: ${{ matrix.target }}
+          BUILD_CONFIGURATION: ${{ inputs.configuration }}
+        run: |
+          if ($env:BUILD_CONFIGURATION -eq 'Release') {
+            cargo build --release --target $env:BUILD_TARGET
+          } else {
+            cargo build --target $env:BUILD_TARGET
+          }
+
+      - name: Build (Linux/macOS)
+        if: runner.os != 'Windows'
         shell: bash
         env:
           BUILD_TARGET: ${{ matrix.target }}
@@ -94,6 +124,5 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: SkillsCEO-${{ matrix.os }}-${{ matrix.arch }}-${{ inputs.configuration }}
-          path: |
-            target/${{ matrix.target }}/${{ inputs.configuration }}/${{ matrix.bin }}
+          path: target/${{ matrix.target }}/${{ inputs.configuration }}/${{ matrix.bin }}
           if-no-files-found: error
