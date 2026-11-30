@@ -1,0 +1,26 @@
+[
+  {
+    "name": "codex",
+    "path": "~/.codex/skills"
+  },
+  {
+    "name": "claude-cli",
+    "path": "~/.claude/skills"
+  },
+  {
+    "name": "gemini-cli",
+    "path": "~/.gemini/skills"
+  },
+  {
+    "name": "dsh",
+    "path": "~/.dsh/skills"
+  },
+  {
+    "name": "OpenClaw",
+    "path": "~/.openclaw/skills"
+  },
+  {
+    "name": "Pi",
+    "path": "~/.pi/agent/skills"
+  }
+]

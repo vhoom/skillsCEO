@@ -1,0 +1,6 @@
+/target
+/dist
+/.skillfree
+/.skillceo
+/.cargo-cache
+skills/

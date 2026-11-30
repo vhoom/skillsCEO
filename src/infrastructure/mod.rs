@@ -1,0 +1,16 @@
+pub mod defaults;
+pub mod directories;
+mod discovery;
+pub mod files;
+pub mod import;
+pub mod installation;
+pub mod links;
+pub mod logging;
+pub mod management;
+pub mod manual_skills;
+pub mod paths;
+pub mod preferences;
+pub mod project;
+pub mod prompts;
+pub mod removal;
+pub mod skill_index;

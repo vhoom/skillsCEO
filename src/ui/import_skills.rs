@@ -1,0 +1,158 @@
+use super::{
+    chrome, icons,
+    theme::{Palette, metrics},
+    widgets,
+};
+use crate::{
+    app::{ImportStage, SkillsCeoApp},
+    domain::locale::Text,
+};
+use eframe::egui::{self, Align, RichText, Sense, Stroke};
+
+/// 绘制拖放导入页面。`app` 保存导入状态，`ui` 为页面，`frame` 为文件选择器父窗口。
+pub(super) fn render(app: &mut SkillsCeoApp, ui: &mut egui::Ui, frame: &eframe::Frame) {
+    chrome::page_header(ui, app.text(Text::ImportSkills), |_| {});
+    egui::ScrollArea::vertical()
+        .id_salt("import_page")
+        .auto_shrink([false, false])
+        .show(ui, |ui| contents(app, ui, frame));
+}
+
+/// 绘制来源选择和会话记录。`app` 为导入状态，`ui` 为滚动区域，`frame` 为文件选择器父窗口。
+fn contents(app: &mut SkillsCeoApp, ui: &mut egui::Ui, frame: &eframe::Frame) {
+    let palette = Palette::of(ui);
+    let stage = app.import_stage();
+    let hovered = stage.is_none() && ui.ctx().input(|input| !input.raw.hovered_files.is_empty());
+    let stroke = if hovered {
+        Stroke::new(2.0_f32, palette.accent)
+    } else {
+        Stroke::new(metrics::CARD_BORDER, palette.border)
+    };
+    let fill = if hovered {
+        palette.accent_soft
+    } else {
+        palette.surface
+    };
+    let mut browse = false;
+    egui::Frame::new()
+        .fill(fill)
+        .stroke(stroke)
+        .corner_radius(metrics::RADIUS)
+        .inner_margin(24)
+        .show(ui, |ui| {
+            let width = ui.available_width();
+            ui.set_min_width(width);
+            ui.allocate_ui_with_layout(
+                egui::vec2(width, 250.0),
+                egui::Layout::top_down(Align::Center),
+                |ui| {
+                    ui.add_space(24.0);
+                    let (icon, _) = ui.allocate_exact_size(egui::vec2(44.0, 44.0), Sense::hover());
+                    icons::paint(ui.painter(), icon.center(), "↓", 34.0, palette.accent);
+                    ui.add_space(10.0);
+                    let headline = if hovered {
+                        app.text(Text::ImportDropActive)
+                    } else {
+                        app.text(Text::ImportSourceHint)
+                    };
+                    ui.label(
+                        RichText::new(headline)
+                            .font(super::theme::display(metrics::TITLE))
+                            .strong(),
+                    );
+                    ui.add_space(8.0);
+                    match stage {
+                        Some(ImportStage::Preparing) => {
+                            ui.horizontal(|ui| {
+                                ui.spinner();
+                                ui.label(app.text(Text::PreparingImport));
+                            });
+                        }
+                        Some(ImportStage::Review) => {
+                            ui.weak(app.text(Text::ImportConfirmHint));
+                        }
+                        Some(ImportStage::Installing) => {
+                            ui.horizontal(|ui| {
+                                ui.spinner();
+                                ui.label(app.text(Text::ImportingSkills));
+                            });
+                        }
+                        None => {
+                            browse =
+                                widgets::primary(ui, app.text(Text::ImportBrowseZip)).clicked();
+                            ui.weak(app.text(Text::ImportConfirmHint));
+                        }
+                    }
+                },
+            );
+        });
+    if browse
+        && let Some(paths) = rfd::FileDialog::new()
+            .set_title(app.text(Text::ImportBrowseZip))
+            .set_parent(frame)
+            .add_filter("ZIP archives", &["zip"])
+            .pick_files()
+    {
+        app.prepare_import(paths, ui.ctx());
+    }
+    history(app, ui);
+}
+
+/// 绘制本次运行的识别记录。`app` 为导入状态，`ui` 为页面容器。
+fn history(app: &mut SkillsCeoApp, ui: &mut egui::Ui) {
+    if app.import_history.is_empty() {
+        return;
+    }
+    ui.add_space(16.0);
+    widgets::heading(ui, app.text(Text::ImportHistory));
+    if app.import_stage() == Some(ImportStage::Review) {
+        let count: usize = app
+            .import_packages()
+            .iter()
+            .map(|package| package.skills.len())
+            .sum();
+        ui.horizontal(|ui| {
+            let enabled = count > 0 && !app.is_scanning() && !app.is_file_operation_running();
+            let label = app
+                .text(Text::ImportConfirmCount)
+                .replace("{count}", &count.to_string());
+            if ui
+                .add_enabled_ui(enabled, |ui| widgets::primary(ui, &label))
+                .inner
+                .clicked()
+            {
+                app.confirm_import(ui.ctx());
+            }
+            if ui.button(app.text(Text::Cancel)).clicked() {
+                app.cancel_import();
+            }
+        });
+        if let Some(error) = app.import_error() {
+            ui.colored_label(ui.visuals().error_fg_color, error);
+        }
+    }
+    for (index, record) in app.import_history.iter().enumerate().rev() {
+        ui.push_id(index, |ui| {
+            widgets::card(ui).show(ui, |ui| {
+                ui.set_min_width(ui.available_width());
+                ui.label(app.text(record.status));
+                for package in &record.packages {
+                    ui.separator();
+                    widgets::card_title(ui, &package.name);
+                    for name in &package.skills {
+                        ui.label(format!("• {name}"));
+                    }
+                    if package.skills.is_empty() {
+                        ui.weak(app.text(Text::ImportNoSkills));
+                    }
+                    for warning in &package.warnings {
+                        ui.colored_label(ui.visuals().error_fg_color, warning);
+                    }
+                }
+                if let Some(result) = &record.result {
+                    ui.add(egui::Label::new(result).wrap().selectable(true));
+                }
+            });
+        });
+    }
+}

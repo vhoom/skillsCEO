@@ -1,0 +1,5 @@
+[alias]
+# 默认构建 debug；需要发布时由使用者显式追加 --release。
+win64 = "build --target x86_64-pc-windows-msvc"
+win32 = "build --target i686-pc-windows-msvc"
+winarm64 = "build --target aarch64-pc-windows-msvc"

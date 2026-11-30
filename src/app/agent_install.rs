@@ -1,0 +1,68 @@
+use super::{Dialog, SkillsCeoApp};
+use crate::domain::{catalog::Skill, directory::DirectoryEntry, locale::Text};
+use crate::infrastructure::installation::DestinationStatus;
+
+/// 向 agent 添加当前选择时的操作状态。
+#[derive(Clone, Copy)]
+pub enum AgentAddState {
+    Ready,
+    Mixed,
+    Added,
+    Occupied,
+    CheckTarget,
+    Busy(Text),
+    Restricted(Text),
+}
+
+impl AgentAddState {
+    /// 返回需要在按钮旁解释的状态。
+    pub fn reason(self) -> Option<Text> {
+        match self {
+            Self::Ready => None,
+            Self::Mixed => Some(Text::ToggleAgentSkills),
+            Self::Added => Some(Text::SkillAlreadyAdded),
+            Self::Occupied => Some(Text::DestinationExists),
+            Self::CheckTarget => Some(Text::CheckAgentTarget),
+            Self::Busy(reason) | Self::Restricted(reason) => Some(reason),
+        }
+    }
+}
+
+impl SkillsCeoApp {
+    /// 从最近一次扫描计算按钮状态。`skills` 为单项或批量选择，`agent` 为目标。
+    pub fn agent_add_state(&self, skills: &[&Skill], agent: &DirectoryEntry) -> AgentAddState {
+        if let Some(progress) = self.file_operation_status() {
+            return AgentAddState::Busy(progress);
+        }
+        if self.is_scanning() {
+            return AgentAddState::Busy(Text::Loading);
+        }
+        if skills.is_empty() {
+            return AgentAddState::Restricted(Text::SkillUnavailable);
+        }
+        let mut added = false;
+        let mut vacant = false;
+        for skill in skills {
+            match self.agent_destinations.status(agent, skill) {
+                Some(DestinationStatus::Added(_)) => added = true,
+                Some(DestinationStatus::Vacant) => vacant = true,
+                Some(DestinationStatus::Conflict) => return AgentAddState::Occupied,
+                None => return AgentAddState::CheckTarget,
+            }
+        }
+        match (added, vacant) {
+            (true, true) => AgentAddState::Mixed,
+            (true, false) => AgentAddState::Added,
+            _ => AgentAddState::Ready,
+        }
+    }
+
+    /// 弹出 agent 操作提醒。`message` 为目标与原因；其他表单打开时延后显示。
+    pub(super) fn remind_agent(&mut self, message: String) {
+        if self.dialog.is_none() {
+            self.dialog = Some(Dialog::AgentReminder(message));
+        } else {
+            self.pending_agent_reminder = Some(message);
+        }
+    }
+}

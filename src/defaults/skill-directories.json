@@ -1,0 +1,90 @@
+[
+  {
+    "name": ".agents",
+    "path": "~/.agents/skills/"
+  },
+  {
+    "name": ".bailian",
+    "path": "~/.bailian/skills/"
+  },
+  {
+    "name": ".cc-switch",
+    "path": "~/.cc-switch/skills/"
+  },
+  {
+    "name": ".codex",
+    "path": "~/.codex/skills/"
+  },
+  {
+    "name": ".copilot",
+    "path": "~/.copilot/skills/"
+  },
+  {
+    "name": ".cursor",
+    "path": "~/.cursor/skills/"
+  },
+  {
+    "name": ".dsh",
+    "path": "~/.dsh/skills/"
+  },
+  {
+    "name": ".gemini",
+    "path": "~/.gemini/skills/"
+  },
+  {
+    "name": ".grok",
+    "path": "~/.grok/skills/"
+  },
+  {
+    "name": ".hermes",
+    "path": "~/.hermes/skills/"
+  },
+  {
+    "name": ".junie",
+    "path": "~/.junie/skills/"
+  },
+  {
+    "name": ".kilocode",
+    "path": "~/.kilocode/skills/"
+  },
+  {
+    "name": ".kiro",
+    "path": "~/.kiro/skills/"
+  },
+  {
+    "name": ".minimax",
+    "path": "~/.minimax/skills/"
+  },
+  {
+    "name": ".openclaw",
+    "path": "~/.openclaw/skills/"
+  },
+  {
+    "name": ".pi",
+    "path": "~/.pi/skills/"
+  },
+  {
+    "name": ".qoder",
+    "path": "~/.qoder/skills/"
+  },
+  {
+    "name": ".qwen",
+    "path": "~/.qwen/skills/"
+  },
+  {
+    "name": ".trae",
+    "path": "~/.trae/skills/"
+  },
+  {
+    "name": ".windsurf",
+    "path": "~/.windsurf/skills/"
+  },
+  {
+    "name": ".workbuddy",
+    "path": "~/.workbuddy/skills/"
+  },
+  {
+    "name": ".zcode",
+    "path": "~/.zcode/skills/"
+  }
+]
