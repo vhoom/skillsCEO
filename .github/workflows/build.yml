@@ -1,128 +1,175 @@
-name: Multi-platform manual builds
 
+name: Multi-platform Builds
+
+# ============================================================
+# 手动触发
+# ============================================================
 on:
   workflow_dispatch:
     inputs:
       configuration:
         description: Build configuration
         type: choice
-        options: [Debug, Release]
-        default: Debug
+        options:
+          - Debug
+          - Release
+        default: Release
+        required: true
 
+# ============================================================
+# 权限
+# ============================================================
 permissions:
   contents: read
 
+# ============================================================
+# 构建任务
+# ============================================================
 jobs:
   build:
+    name: build (${{ matrix.target }})
     timeout-minutes: 60
+
     strategy:
       fail-fast: false
+
       matrix:
         include:
-          # ---------- Windows ----------
+
+          # --------------------------------------------------
+          # Windows
+          # --------------------------------------------------
+
           - os: windows-2022
-            arch: x64
             target: x86_64-pc-windows-msvc
             msvc: x64
             bin: skillsceo.exe
+
           - os: windows-2022
-            arch: x86
             target: i686-pc-windows-msvc
             msvc: amd64_x86
             bin: skillsceo.exe
+
           - os: windows-2022
-            arch: arm64
             target: aarch64-pc-windows-msvc
             msvc: amd64_arm64
             bin: skillsceo.exe
 
-          # ---------- Linux ----------
+          # --------------------------------------------------
+          # Linux
+          # --------------------------------------------------
+
           - os: ubuntu-22.04
-            arch: x64
             target: x86_64-unknown-linux-gnu
             bin: skillsceo
+
           - os: ubuntu-22.04
-            arch: arm64
             target: aarch64-unknown-linux-gnu
             bin: skillsceo
 
-          # ---------- macOS ----------
-          - os: macos-14          # Apple Silicon
-            arch: arm64
+          # --------------------------------------------------
+          # macOS
+          # --------------------------------------------------
+
+          - os: macos-14
             target: aarch64-apple-darwin
             bin: skillsceo
-          - os: macos-13          # Intel
-            arch: x64
+
+          - os: macos-13
             target: x86_64-apple-darwin
             bin: skillsceo
 
     runs-on: ${{ matrix.os }}
 
     steps:
-      - uses: actions/checkout@v4
 
-      - uses: dtolnay/rust-toolchain@stable
+      # ------------------------------------------------------
+      # 1. 拉取代码
+      # ------------------------------------------------------
+
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      # ------------------------------------------------------
+      # 2. 安装 Rust
+      # ------------------------------------------------------
+
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@stable
         with:
           targets: ${{ matrix.target }}
 
-      # Windows: 配置 MSVC 环境
+      # ------------------------------------------------------
+      # 3. Windows MSVC 环境
+      # ------------------------------------------------------
+
       - name: Setup MSVC
         if: runner.os == 'Windows'
         uses: ilammy/msvc-dev-cmd@v1
         with:
           arch: ${{ matrix.msvc }}
 
-      # Windows: 删掉 Git 自带的 Unix 风格 link.exe，避免抢占 MSVC 链接器
-      - name: Remove Git's link.exe (Windows only)
+      # ------------------------------------------------------
+      # 4. 处理 Windows Git link.exe 冲突
+      # ------------------------------------------------------
+
+      - name: Remove Git link.exe
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
           $gitLink = "C:\Program Files\Git\usr\bin\link.exe"
+
           if (Test-Path $gitLink) {
             Remove-Item $gitLink -Force
-            Write-Host "Removed $gitLink"
-          } else {
-            Write-Host "Git link.exe not found, nothing to remove"
+            Write-Host "Removed Git link.exe"
           }
 
-      # Linux arm64: 安装交叉链接器
-      - name: Install cross linker (Linux arm64)
-        if: runner.os == 'Linux' && matrix.arch == 'arm64'
+      # ------------------------------------------------------
+      # 5. Linux ARM64 交叉编译环境
+      # ------------------------------------------------------
+
+      - name: Setup Linux ARM64 linker
+        if: runner.os == 'Linux' && matrix.target == 'aarch64-unknown-linux-gnu'
+        shell: bash
         run: |
           sudo apt-get update
           sudo apt-get install -y gcc-aarch64-linux-gnu
-          echo "CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER=aarch64-linux-gnu-gcc" >> $GITHUB_ENV
 
-      # 构建：Windows 用 pwsh（避免 Git bash 的 PATH 污染），其他用 bash
-      - name: Build (Windows)
-        if: runner.os == 'Windows'
-        shell: pwsh
+          echo "CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER=aarch64-linux-gnu-gcc" >> "$GITHUB_ENV"
+
+      # ------------------------------------------------------
+      # 6. 编译
+      # ------------------------------------------------------
+
+      - name: Build
+        shell: ${{ runner.os == 'Windows' && 'pwsh' || 'bash' }}
         env:
           BUILD_TARGET: ${{ matrix.target }}
           BUILD_CONFIGURATION: ${{ inputs.configuration }}
         run: |
-          if ($env:BUILD_CONFIGURATION -eq 'Release') {
-            cargo build --release --target $env:BUILD_TARGET
+          if ("${{ runner.os }}" -eq "Windows") {
+            if ($env:BUILD_CONFIGURATION -eq "Release") {
+              cargo build --release --target $env:BUILD_TARGET
+            } else {
+              cargo build --target $env:BUILD_TARGET
+            }
           } else {
-            cargo build --target $env:BUILD_TARGET
+            if [ "$BUILD_CONFIGURATION" = "Release" ]; then
+              cargo build --release --target "$BUILD_TARGET"
+            else
+              cargo build --target "$BUILD_TARGET"
+            fi
           }
 
-      - name: Build (Linux/macOS)
-        if: runner.os != 'Windows'
-        shell: bash
-        env:
-          BUILD_TARGET: ${{ matrix.target }}
-          BUILD_CONFIGURATION: ${{ inputs.configuration }}
-        run: |
-          if [ "$BUILD_CONFIGURATION" = "Release" ]; then
-            cargo build --release --target "$BUILD_TARGET"
-          else
-            cargo build --target "$BUILD_TARGET"
-          fi
+      # ------------------------------------------------------
+      # 7. 上传构建产物
+      # ------------------------------------------------------
 
       - name: Upload binary
         uses: actions/upload-artifact@v4
         with:
-          name: SkillsCEO-${{ matrix.os }}-${{ matrix.arch }}-${{ inputs.configuration }}
-          path: target/${{ matrix.target }}/${{ inputs.configuration }}/${{ matrix.bin }}
+          name: skillsceo-${{ matrix.target }}-${{ inputs.configuration }}
+          path: target/${{ matrix.target }}/${{ inputs.configuration == 'Release' && 'release' || 'debug' }}/${{ matrix.bin }}
           if-no-files-found: error
+          compression-level: 6
+          overwrite: true
