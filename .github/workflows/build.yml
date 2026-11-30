@@ -1,9 +1,6 @@
 
 name: Multi-platform Builds
 
-# ============================================================
-# 手动触发
-# ============================================================
 on:
   workflow_dispatch:
     inputs:
@@ -16,15 +13,9 @@ on:
         default: Release
         required: true
 
-# ============================================================
-# 权限
-# ============================================================
 permissions:
   contents: read
 
-# ============================================================
-# 构建任务
-# ============================================================
 jobs:
   build:
     name: build (${{ matrix.target }})
@@ -32,14 +23,10 @@ jobs:
 
     strategy:
       fail-fast: false
-
       matrix:
         include:
 
-          # --------------------------------------------------
           # Windows
-          # --------------------------------------------------
-
           - os: windows-2022
             target: x86_64-pc-windows-msvc
             msvc: x64
@@ -55,10 +42,7 @@ jobs:
             msvc: amd64_arm64
             bin: skillsceo.exe
 
-          # --------------------------------------------------
           # Linux
-          # --------------------------------------------------
-
           - os: ubuntu-22.04
             target: x86_64-unknown-linux-gnu
             bin: skillsceo
@@ -67,10 +51,7 @@ jobs:
             target: aarch64-unknown-linux-gnu
             bin: skillsceo
 
-          # --------------------------------------------------
           # macOS
-          # --------------------------------------------------
-
           - os: macos-14
             target: aarch64-apple-darwin
             bin: skillsceo
@@ -83,36 +64,24 @@ jobs:
 
     steps:
 
-      # ------------------------------------------------------
-      # 1. 拉取代码
-      # ------------------------------------------------------
-
+      # 1. Checkout
       - name: Checkout
         uses: actions/checkout@v4
 
-      # ------------------------------------------------------
-      # 2. 安装 Rust
-      # ------------------------------------------------------
-
+      # 2. Install Rust
       - name: Setup Rust
         uses: dtolnay/rust-toolchain@stable
         with:
           targets: ${{ matrix.target }}
 
-      # ------------------------------------------------------
-      # 3. Windows MSVC 环境
-      # ------------------------------------------------------
-
+      # 3. Setup MSVC
       - name: Setup MSVC
         if: runner.os == 'Windows'
         uses: ilammy/msvc-dev-cmd@v1
         with:
           arch: ${{ matrix.msvc }}
 
-      # ------------------------------------------------------
-      # 4. 处理 Windows Git link.exe 冲突
-      # ------------------------------------------------------
-
+      # 4. Remove Git link.exe
       - name: Remove Git link.exe
         if: runner.os == 'Windows'
         shell: pwsh
@@ -124,10 +93,7 @@ jobs:
             Write-Host "Removed Git link.exe"
           }
 
-      # ------------------------------------------------------
-      # 5. Linux ARM64 交叉编译环境
-      # ------------------------------------------------------
-
+      # 5. Linux ARM64 cross linker
       - name: Setup Linux ARM64 linker
         if: runner.os == 'Linux' && matrix.target == 'aarch64-unknown-linux-gnu'
         shell: bash
@@ -137,34 +103,35 @@ jobs:
 
           echo "CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER=aarch64-linux-gnu-gcc" >> "$GITHUB_ENV"
 
-      # ------------------------------------------------------
-      # 6. 编译
-      # ------------------------------------------------------
-
-      - name: Build
-        shell: ${{ runner.os == 'Windows' && 'pwsh' || 'bash' }}
+      # 6. Build Windows
+      - name: Build Windows
+        if: runner.os == 'Windows'
+        shell: pwsh
         env:
           BUILD_TARGET: ${{ matrix.target }}
           BUILD_CONFIGURATION: ${{ inputs.configuration }}
         run: |
-          if ("${{ runner.os }}" -eq "Windows") {
-            if ($env:BUILD_CONFIGURATION -eq "Release") {
-              cargo build --release --target $env:BUILD_TARGET
-            } else {
-              cargo build --target $env:BUILD_TARGET
-            }
+          if ($env:BUILD_CONFIGURATION -eq 'Release') {
+            cargo build --release --target $env:BUILD_TARGET
           } else {
-            if [ "$BUILD_CONFIGURATION" = "Release" ]; then
-              cargo build --release --target "$BUILD_TARGET"
-            else
-              cargo build --target "$BUILD_TARGET"
-            fi
+            cargo build --target $env:BUILD_TARGET
           }
 
-      # ------------------------------------------------------
-      # 7. 上传构建产物
-      # ------------------------------------------------------
+      # 7. Build Linux / macOS
+      - name: Build Linux/macOS
+        if: runner.os != 'Windows'
+        shell: bash
+        env:
+          BUILD_TARGET: ${{ matrix.target }}
+          BUILD_CONFIGURATION: ${{ inputs.configuration }}
+        run: |
+          if [ "$BUILD_CONFIGURATION" = "Release" ]; then
+            cargo build --release --target "$BUILD_TARGET"
+          else
+            cargo build --target "$BUILD_TARGET"
+          fi
 
+      # 8. Upload binary
       - name: Upload binary
         uses: actions/upload-artifact@v4
         with:
