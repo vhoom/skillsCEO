@@ -6,6 +6,7 @@ use crate::{
         skill_index::SkillIndex,
     },
     infrastructure::{
+        filesystem_watch::FilesystemWatch,
         installation::AgentDestinations,
         management::{
             Collected, ManagedDirectory, ManagedScan, ManagedSkillRepository, MoveRequest,
@@ -180,6 +181,10 @@ pub struct SkillsCeoApp {
     pending_release: Option<(Arc<[Collected]>, Option<bool>)>,
     /// 最近一次目录检测的完成时间。
     last_scan: Instant,
+    /// 来源、Agent 和仓库目录的监听器；创建失败时为空。
+    filesystem_watch: Option<FilesystemWatch>,
+    /// 最近一次监听到目录变化的时间，扫描开始后清除。
+    watch_changed_at: Option<Instant>,
     /// 后台技能文件操作。
     file_operation: Option<file_operations::FileOperation>,
     /// 待确认的技能导入批次。
@@ -258,6 +263,8 @@ impl SkillsCeoApp {
             collect_link: None,
             pending_release: None,
             last_scan: Instant::now(),
+            filesystem_watch: None,
+            watch_changed_at: None,
             file_operation: None,
             import_state: None,
             import_history: Vec::new(),
@@ -270,6 +277,7 @@ impl SkillsCeoApp {
         if let Some(error) = app.load_error.clone() {
             app.notify(error, true);
         }
+        app.start_watch(&creation.egui_ctx);
         app.refresh(&creation.egui_ctx);
         Ok(app)
     }
@@ -315,6 +323,7 @@ impl SkillsCeoApp {
         let center = self.skills_center.clone();
         self.scan_managing = apply_to.is_some();
         self.pending_refresh = false;
+        self.watch_changed_at = None;
         let index_store = self.load_error.is_none().then(|| self.index_store.clone());
         #[cfg(feature = "ui-preview")]
         let index_store = index_store.filter(|_| self.preview.is_none());
@@ -459,6 +468,7 @@ impl SkillsCeoApp {
                 self.agent_destinations = destinations;
                 self.last_scan = Instant::now();
                 self.managed_directories = result.directories;
+                self.sync_watch();
                 self.skill_index = result.catalog.index;
                 let hashes: std::collections::HashMap<_, _> = result
                     .catalog
@@ -504,6 +514,7 @@ impl SkillsCeoApp {
 impl eframe::App for SkillsCeoApp {
     /// 更新界面。`context` 为绘图上下文，`frame` 为原生窗口。
     fn update(&mut self, context: &egui::Context, frame: &mut eframe::Frame) {
+        self.poll_filesystem_watch(context);
         self.poll_scan();
         self.poll_file_operation(context);
         self.poll_import(context);
@@ -522,7 +533,7 @@ impl eframe::App for SkillsCeoApp {
                 .take()
                 .map(Dialog::AgentReminder);
         }
-        self.auto_collect(context);
+        self.scheduled_scan(context);
         if let Some(project) = &mut self.selected_project {
             project.poll();
         }

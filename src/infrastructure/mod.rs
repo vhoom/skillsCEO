@@ -3,6 +3,7 @@ pub mod defaults;
 pub mod directories;
 mod discovery;
 pub mod files;
+pub mod filesystem_watch;
 pub mod import;
 pub mod installation;
 pub mod instance;

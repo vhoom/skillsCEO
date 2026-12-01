@@ -1,12 +1,24 @@
 use super::{Dialog, SkillsCeoApp, file_operations::Outcome};
 use crate::{
     domain::locale::Text,
-    infrastructure::management::{Collected, ManagedDirectory, MoveRequest, release_all},
+    infrastructure::{
+        filesystem_watch::FilesystemWatch,
+        management::{Collected, ManagedDirectory, MoveRequest, release_all},
+    },
 };
 use eframe::egui;
-use std::{path::Path, sync::Arc, time::Duration};
+use std::{
+    path::{Path, PathBuf},
+    sync::Arc,
+    time::{Duration, Instant},
+};
 
-const CHECK_INTERVAL: Duration = Duration::from_secs(60);
+/// 目录变化停止后等待的时间，避免收纳写入中的技能。
+const SETTLE: Duration = Duration::from_secs(2);
+/// 监听全部生效时的完整校验间隔。
+const VALIDATION_INTERVAL: Duration = Duration::from_secs(300);
+/// 监听不可用或部分失败时的检测间隔。
+const POLL_INTERVAL: Duration = Duration::from_secs(60);
 
 impl SkillsCeoApp {
     /// 取得目录的检测状态。`path` 为来源或 agent 的配置路径。
@@ -94,20 +106,74 @@ impl SkillsCeoApp {
         self.start_scan(Some(request), context);
     }
 
-    /// 每分钟收纳一次已纳入自动管理的目录并创建目录联接。`context` 用于安排下次检测。
-    pub(super) fn auto_collect(&mut self, context: &egui::Context) {
-        if self.is_busy()
-            || self.dialog.is_some()
-            || self.pending_release.is_some()
-            || !self.preferences.has_auto_managed()
-        {
+    /// 创建目录监听器，事件到达时唤醒界面。`context` 为窗口。
+    pub(super) fn start_watch(&mut self, context: &egui::Context) {
+        #[cfg(feature = "ui-preview")]
+        if self.preview.is_some() {
             return;
         }
-        let wait = CHECK_INTERVAL.saturating_sub(self.last_scan.elapsed());
-        if wait.is_zero() {
-            self.collect(MoveRequest::Auto, Some(true), context);
+        let context = context.clone();
+        match FilesystemWatch::new(move || context.request_repaint()) {
+            Ok(watch) => self.filesystem_watch = Some(watch),
+            Err(error) => log::warn!("Filesystem watcher unavailable: {error}"),
+        }
+    }
+
+    /// 按当前配置更新监听的来源、Agent 和仓库目录。
+    pub(super) fn sync_watch(&mut self) {
+        let Some(watch) = &mut self.filesystem_watch else {
+            return;
+        };
+        let paths = self
+            .preferences
+            .skill_directories
+            .iter()
+            .chain(&self.preferences.agent_directories)
+            .map(|entry| PathBuf::from(&entry.path))
+            .chain([self.skills_center.clone()]);
+        watch.sync(paths);
+    }
+
+    /// 记录监听到的目录变化。`context` 用于在变化稳定后唤醒。
+    pub(super) fn poll_filesystem_watch(&mut self, context: &egui::Context) {
+        if self
+            .filesystem_watch
+            .as_ref()
+            .is_some_and(FilesystemWatch::changed)
+        {
+            self.watch_changed_at = Some(Instant::now());
+            context.request_repaint_after(SETTLE);
+        }
+    }
+
+    /// 目录变化稳定后或到达校验间隔时检测；有自动管理目录时收纳并创建目录联接。`context` 用于安排下次检测。
+    pub(super) fn scheduled_scan(&mut self, context: &egui::Context) {
+        #[cfg(feature = "ui-preview")]
+        if self.preview.is_some() {
+            return;
+        }
+        if self.is_busy() {
+            return;
+        }
+        let interval = if self
+            .filesystem_watch
+            .as_ref()
+            .is_some_and(FilesystemWatch::complete)
+        {
+            VALIDATION_INTERVAL
         } else {
+            POLL_INTERVAL
+        };
+        let wait = match self.watch_changed_at {
+            Some(at) => SETTLE.saturating_sub(at.elapsed()),
+            None => interval.saturating_sub(self.last_scan.elapsed()),
+        };
+        if !wait.is_zero() {
             context.request_repaint_after(wait);
+        } else if !self.preferences.has_auto_managed() || self.load_error.is_some() {
+            self.refresh(context);
+        } else if self.dialog.is_none() && self.pending_release.is_none() {
+            self.collect(MoveRequest::Auto, Some(true), context);
         }
     }
 
