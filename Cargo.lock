@@ -3,6 +3,28 @@
 version = 4
 
 [[package]]
+name = "SkillsCEO"
+version = "1.12.1"
+dependencies = [
+ "eframe",
+ "flexi_logger",
+ "image",
+ "log",
+ "memmap2",
+ "notify",
+ "raw-window-handle",
+ "rfd",
+ "serde",
+ "serde_json",
+ "serde_yaml",
+ "sha2",
+ "tempfile",
+ "windows-sys 0.61.2",
+ "winresource",
+ "zip",
+]
+
+[[package]]
 name = "ab_glyph"
 version = "0.2.32"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2646,28 +2668,6 @@ name = "simdutf8"
 version = "0.1.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e3a9fe34e3e7a50316060351f37187a3f546bce95496156754b601a5fa71b76e"
-
-[[package]]
-name = "skillsceo"
-version = "1.12.1"
-dependencies = [
- "eframe",
- "flexi_logger",
- "image",
- "log",
- "memmap2",
- "notify",
- "raw-window-handle",
- "rfd",
- "serde",
- "serde_json",
- "serde_yaml",
- "sha2",
- "tempfile",
- "windows-sys 0.61.2",
- "winresource",
- "zip",
-]
 
 [[package]]
 name = "slab"

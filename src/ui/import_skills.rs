@@ -139,8 +139,19 @@ fn history(app: &mut SkillsCeoApp, ui: &mut egui::Ui) {
                 for package in &record.packages {
                     ui.separator();
                     widgets::card_title(ui, &package.name);
-                    for name in &package.skills {
-                        ui.label(format!("• {name}"));
+                    for skill in &package.skills {
+                        ui.horizontal_wrapped(|ui| {
+                            ui.label(format!("• {}", skill.name));
+                            ui.label(
+                                RichText::new(format!(
+                                    "SHA-256 {}",
+                                    skill.hash.chars().take(12).collect::<String>()
+                                ))
+                                .monospace()
+                                .weak(),
+                            )
+                            .on_hover_text(&skill.hash);
+                        });
                     }
                     if package.skills.is_empty() {
                         ui.weak(app.text(Text::ImportNoSkills));
