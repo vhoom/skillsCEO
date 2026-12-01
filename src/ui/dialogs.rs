@@ -25,10 +25,12 @@ pub fn render(app: &mut SkillsCeoApp, context: &egui::Context) {
             | Dialog::DeleteProjectSkill(_)
             | Dialog::DeleteJunctions(_)
             | Dialog::ConfirmAgentRemoval(_)
+            | Dialog::ReleaseChoice(_)
             | Dialog::RemovePrompt => 580.0,
             _ => 780.0,
         };
-        let can_close = !matches!(&dialog, Dialog::ProjectInstructions(form) if form.dirty());
+        let can_close = !matches!(&dialog, Dialog::ProjectInstructions(form) if form.dirty())
+            && !super::managed_sources::requires_choice(&dialog);
         let width = (context.content_rect().width() - 80.0).clamp(400.0, max_width);
         let palette = Palette::new(context.style().visuals.dark_mode);
         let modal = egui::Modal::new(egui::Id::new("skillsceo_dialog"))
@@ -208,6 +210,10 @@ pub fn render(app: &mut SkillsCeoApp, context: &egui::Context) {
                         if confirm_delete(app, ui) {
                             app.confirm_agent_request(request, context);
                         }
+                    }
+                    Dialog::ManagedChanges => super::managed_sources::changes_dialog(app, ui),
+                    Dialog::ReleaseChoice(items) => {
+                        super::managed_sources::release_dialog(app, ui, items)
                     }
                     Dialog::Group(form) => super::groups::group_form(app, ui, form),
                     Dialog::NewProjectFolder {

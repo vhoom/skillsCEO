@@ -116,7 +116,7 @@ Agent 操作默认选择“创建快捷链接”。技能中心内的技能按�
 
 将技能文件夹或 ZIP 拖入窗口，或在“导入 skills”页面选择 ZIP，检查预览后导入技能中心。
 
-在设置中将来源目录“纳入管理”，可以查看待整理技能，再通过“移入仓库”移动完整技能目录。技能中心位于应用数据目录下的 `skills-center/skills/`。 [导入说明](docs/07-skill-import.md) · [统一管理说明](docs/04-managed-directories.md)
+在设置中将来源目录“纳入自动管理”或点击“收纳至仓库一次”，技能目录会先复制进仓库，再按选择删除原目录或替换为目录联接。技能中心位于应用数据目录下的 `skills-center/skills/`。 [导入说明](docs/07-skill-import.md) · [自动管理说明](docs/04-managed-directories.md)
 
 ### 5. 管理提示词
 
@@ -193,7 +193,7 @@ src/
 | [启动、设置与数据](docs/01-startup-settings-data.md) | 默认目录、配置、语言、主题与数据保存 |
 | [技能库、筛选与整理](docs/02-library-collections.md) | 扫描、搜索、收藏、标签、技能组与批量选择 |
 | [安装与项目](docs/03-installation-projects.md) | Agent 安装、复制、链接、项目与 AGENTS.md |
-| [统一管理与迁移](docs/04-managed-directories.md) | 来源管理、变动检测、迁移与冲突处理 |
+| [自动管理与收纳](docs/04-managed-directories.md) | 自动管理、检查变化、复制收纳与目录联接 |
 | [查重与删除](docs/05-duplicates-removal.md) | 重复位置、单项删除与目录联接清理 |
 | [提示词与模板](docs/06-prompts-templates.md) | TXT 编辑、模板、草稿与文件保存 |
 | [技能导入](docs/07-skill-import.md) | 文件夹、ZIP、预览与导入结果 |

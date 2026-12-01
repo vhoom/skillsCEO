@@ -26,17 +26,18 @@ pub(super) struct FileOperation {
 }
 
 /// 文件操作完成后的结果。
-enum Outcome {
+pub(super) enum Outcome {
     AgentToggle(agents::AgentReport),
     Installation(InstallTarget, Vec<InstallResult>),
     Removal(Result<(), RemovalError>),
     ProjectRemoval(PathBuf, Result<(), RemovalError>),
     Junctions(JunctionReport),
     SkillRemovals(Vec<(PathBuf, Result<(), RemovalError>)>),
+    Release(crate::infrastructure::management::ReleaseReport),
 }
 
 /// 添加结果所属的 agent 或项目。
-enum InstallTarget {
+pub(super) enum InstallTarget {
     Project(PathBuf),
     Folder(PathBuf),
 }
@@ -56,7 +57,7 @@ impl SkillsCeoApp {
     }
 
     /// 在后台执行单项操作。 `progress` 为进度词条，`context` 为界面上下文，`operation` 为文件操作。
-    fn start_operation(
+    pub(super) fn start_operation(
         &mut self,
         progress: Text,
         context: &egui::Context,
@@ -66,6 +67,7 @@ impl SkillsCeoApp {
             match progress {
                 Text::DeletingSkill => "skill-removal",
                 Text::ToggleAgentSkills => "agent-toggle",
+                Text::ReleasingSkills => "skill-release",
                 _ => "skill-install",
             },
             context,
@@ -248,6 +250,19 @@ impl SkillsCeoApp {
                 self.refresh(context);
             }
             Outcome::Junctions(report) => self.finish_junction_removals(report, context),
+            Outcome::Release(report) => {
+                let mut message = self
+                    .text(Text::ReleaseResult)
+                    .replace("{released}", &report.released.to_string())
+                    .replace("{linked}", &report.linked.to_string())
+                    .replace("{failed}", &report.failed.to_string());
+                for warning in &report.warnings {
+                    message.push('\n');
+                    message.push_str(warning);
+                }
+                self.notify(message, !report.warnings.is_empty());
+                self.refresh(context);
+            }
             Outcome::SkillRemovals(results) => self.finish_skill_removals(results, context),
             Outcome::Removal(result) => {
                 match result {

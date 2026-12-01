@@ -22,7 +22,7 @@ use std::{
 
 /// 一次 Agent 切换中已完成的操作及失败原因。
 #[derive(Default)]
-pub(super) struct AgentReport {
+pub(in crate::app) struct AgentReport {
     name: String,
     added: usize,
     removed: usize,

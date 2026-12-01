@@ -8,7 +8,8 @@ use crate::{
     infrastructure::{
         installation::AgentDestinations,
         management::{
-            ManagedDirectory, ManagedScan, ManagedSkillRepository, MoveRequest, MoveSources,
+            Collected, ManagedDirectory, ManagedScan, ManagedSkillRepository, MoveRequest,
+            MoveSources,
         },
         paths,
         preferences::PreferencesStore,
@@ -90,6 +91,10 @@ pub enum Dialog {
     DeleteProjectSkill(crate::infrastructure::project::ProjectRemoval),
     ProjectInstructions(ProjectInstructionsForm),
     DeleteJunctions(Arc<[JunctionRemoval]>),
+    /// 自动管理目录较仓库的新增与重复项。
+    ManagedChanges,
+    /// 收纳完成后选择是否为原目录创建目录联接。
+    ReleaseChoice(Arc<[Collected]>),
     /// 从 Agent 移除会删除唯一副本的确认。
     ConfirmAgentRemoval(AgentRequest),
     DirectoryName(DirectoryNameForm),
@@ -169,8 +174,14 @@ pub struct SkillsCeoApp {
     agent_destinations: AgentDestinations,
     /// 等待其他编辑弹窗关闭的添加结果。
     pending_agent_reminder: Option<String>,
-    /// 当前扫描是否包含技能目录移动。
+    /// 当前扫描是否包含收纳。
     scan_managing: bool,
+    /// 当前收纳是否由用户指定，无可收纳项时需要提示。
+    scan_explicit: bool,
+    /// 扫描完成后打开变化窗口。
+    show_changes_after_scan: bool,
+    /// 等待选择原目录处理方式的收纳结果。
+    pending_release: Option<Arc<[Collected]>>,
     /// 最近一次目录检测的完成时间。
     last_scan: Instant,
     /// 后台技能文件操作。
@@ -248,6 +259,9 @@ impl SkillsCeoApp {
             agent_destinations: Default::default(),
             pending_agent_reminder: None,
             scan_managing: false,
+            scan_explicit: false,
+            show_changes_after_scan: false,
+            pending_release: None,
             last_scan: Instant::now(),
             file_operation: None,
             import_state: None,
@@ -299,21 +313,22 @@ impl SkillsCeoApp {
         self.start_scan(None, context);
     }
 
-    /// 启动后台检测。`apply_to` 为要移入仓库的来源根目录，`context` 用于刷新界面。
+    /// 启动后台检测。`apply_to` 为收纳范围，`context` 用于刷新界面。
     fn start_scan(&mut self, apply_to: Option<MoveRequest>, context: &egui::Context) {
         let entries = self.preferences.skill_directories.clone();
         let agents = self.preferences.agent_directories.clone();
         let center = self.skills_center.clone();
-        let stored_ids = self.preferences.stored_skill_ids();
         self.scan_managing = apply_to.is_some();
+        self.scan_explicit = apply_to
+            .as_ref()
+            .is_some_and(|request| !matches!(request, MoveRequest::Auto));
         self.pending_refresh = false;
         let index_store = self.load_error.is_none().then(|| self.index_store.clone());
         #[cfg(feature = "ui-preview")]
         let index_store = index_store.filter(|_| self.preview.is_none());
         self.scan_receiver = Some(worker::run("skill-scan", context, move || {
             let sources = MoveSources::new(&entries, &agents);
-            let mut scan =
-                ManagedSkillRepository.scan(sources, &center, apply_to.as_ref(), &stored_ids);
+            let mut scan = ManagedSkillRepository.scan(sources, &center, apply_to.as_ref());
             if let Some(store) = index_store
                 && let Err(error) = store.save(&scan.catalog.index)
             {
@@ -424,6 +439,23 @@ impl SkillsCeoApp {
         }
     }
 
+    /// 提示收纳结果并排队原目录处理选择。`collected` 为已复制并核对的技能，`warnings` 为未收纳的原因。
+    fn finish_collect(&mut self, collected: Vec<Collected>, warnings: Vec<String>) {
+        if !warnings.is_empty() || (!collected.is_empty() && self.scan_explicit) {
+            let mut message = format!("{} · {}", self.text(Text::SkillsCollected), collected.len());
+            for warning in &warnings {
+                message.push('\n');
+                message.push_str(warning);
+            }
+            self.notify(message, !warnings.is_empty());
+        } else if collected.is_empty() && self.scan_explicit {
+            self.notify(self.text(Text::NothingToCollect).into(), false);
+        }
+        if !collected.is_empty() {
+            self.pending_release = Some(collected.into());
+        }
+    }
+
     /// 接收后台扫描快照，通道异常也会解除加载状态。
     fn poll_scan(&mut self) {
         let Some(receiver) = &self.scan_receiver else {
@@ -433,11 +465,7 @@ impl SkillsCeoApp {
             Ok((mut result, destinations)) => {
                 self.agent_destinations = destinations;
                 self.last_scan = Instant::now();
-                for dir in result
-                    .directories
-                    .iter_mut()
-                    .filter(|dir| dir.entry.move_to_center)
-                {
+                for dir in &mut result.directories {
                     if let Some(previous) = self
                         .managed_directories
                         .iter()
@@ -448,7 +476,7 @@ impl SkillsCeoApp {
                 }
                 self.managed_directories = result.directories;
                 self.skill_index = result.catalog.index;
-                let mut hashes: std::collections::HashMap<_, _> = result
+                let hashes: std::collections::HashMap<_, _> = result
                     .catalog
                     .skills
                     .iter()
@@ -469,27 +497,15 @@ impl SkillsCeoApp {
                         .any(|entry| &entry.path == path)
                 });
                 self.scan_receiver = None;
-                self.scan_managing = false;
-                if let Some(Dialog::Details(id)) = &mut self.dialog
-                    && let Some(replacement) = result.relocations.get(id)
-                {
-                    *id = replacement.clone();
+                let collecting = std::mem::take(&mut self.scan_managing);
+                if self.preferences.remap_skill_ids(&hashes) {
+                    self.save();
                 }
-                for (old, new) in &result.relocations {
-                    if let Some(hash) = hashes.get(new).cloned() {
-                        hashes.insert(old.clone(), hash);
-                    }
+                if collecting {
+                    self.finish_collect(result.collected, result.warnings);
                 }
-                let remapped = self.preferences.remap_skill_ids(&hashes);
-                let saved = !remapped || self.save();
-                if saved && (result.moved > 0 || result.move_warning.is_some()) {
-                    let mut message =
-                        format!("{} · {}", self.text(Text::SkillsMoved), result.moved);
-                    if let Some(warning) = &result.move_warning {
-                        message.push('\n');
-                        message.push_str(warning);
-                    }
-                    self.notify(message, result.move_warning.is_some());
+                if std::mem::take(&mut self.show_changes_after_scan) && self.dialog.is_none() {
+                    self.dialog = Some(Dialog::ManagedChanges);
                 }
             }
             Err(mpsc::TryRecvError::Disconnected) => {
@@ -518,12 +534,14 @@ impl eframe::App for SkillsCeoApp {
         });
         self.queue_import_paths(dropped_paths);
         self.start_queued_import(context);
+        self.show_pending_release();
         if self.dialog.is_none() {
             self.dialog = self
                 .pending_agent_reminder
                 .take()
                 .map(Dialog::AgentReminder);
         }
+        self.auto_collect(context);
         if let Some(project) = &mut self.selected_project {
             project.poll();
         }

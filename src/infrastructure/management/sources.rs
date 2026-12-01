@@ -95,7 +95,7 @@ impl MoveSources {
             || self.protected.overlap(destination) != AgentOverlap::None
     }
 
-    /// 取得可整体整理该技能的受管来源下标。`skill` 为扫描结果。
+    /// 取得可整体收纳该技能的最深来源下标。`skill` 为扫描结果。
     pub(super) fn owner(&self, skill: &Skill) -> Option<usize> {
         let source = &skill.folder;
         if self.agents.contains_root(source)
@@ -107,12 +107,11 @@ impl MoveSources {
         {
             return None;
         }
-        let (index, owner) = self
-            .directories
+        self.directories
             .iter()
             .enumerate()
             .filter(|(_, dir)| source.starts_with(&dir.root))
-            .max_by_key(|(_, dir)| dir.root.components().count())?;
-        owner.entry.move_to_center.then_some(index)
+            .max_by_key(|(_, dir)| dir.root.components().count())
+            .map(|(index, _)| index)
     }
 }

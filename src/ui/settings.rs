@@ -186,6 +186,7 @@ fn directories(
     }
     let mut remove = None;
     let mut toggle = None;
+    let mut collect = None;
     let locale = app.preferences.locale;
     let busy = app.is_file_operation_running();
     let scanning = app.is_scanning();
@@ -206,6 +207,9 @@ fn directories(
                             Text::ManageDirectory
                         }
                     });
+                    let collect_root = app
+                        .managed_source(&directory.path)
+                        .map(|source| source.root.clone());
                     egui::Sides::new().shrink_left().show(
                         ui,
                         |ui| {
@@ -264,6 +268,16 @@ fn directories(
                             {
                                 toggle = Some(&directory.path);
                             }
+                            if let Some(root) = &collect_root
+                                && ui
+                                    .add_enabled(
+                                        !scanning && !busy,
+                                        egui::Button::new(locale.text(Text::CollectOnce)),
+                                    )
+                                    .clicked()
+                            {
+                                collect = Some(root.clone());
+                            }
                         },
                     );
                 });
@@ -274,6 +288,8 @@ fn directories(
         app.remove_directory(role, index, ui.ctx());
     } else if let Some(path) = toggle {
         app.toggle_management(path, ui.ctx());
+    } else if let Some(root) = collect {
+        app.collect_once(&root, ui.ctx());
     }
 }
 

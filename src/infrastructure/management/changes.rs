@@ -52,11 +52,8 @@ impl DirectoryChanges {
 }
 
 impl MoveSources {
-    /// 检测已管理目录并记录读取错误。`catalog` 为扫描结果，`real_center` 为仓库路径的解析结果。
+    /// 检测各目录较仓库新增和重复的技能并记录读取错误。`catalog` 为扫描结果，`real_center` 为仓库路径的解析结果。
     pub(super) fn detect(&mut self, catalog: &mut ScanResult, real_center: &io::Result<PathBuf>) {
-        if !self.directories.iter().any(|dir| dir.entry.move_to_center) {
-            return;
-        }
         let ready = match real_center {
             Ok(center) => self
                 .protect_agent_links()
@@ -67,11 +64,7 @@ impl MoveSources {
         match ready {
             Ok(center) => self.inspect(catalog, center),
             Err(message) => {
-                for dir in self
-                    .directories
-                    .iter_mut()
-                    .filter(|dir| dir.entry.move_to_center)
-                {
+                for dir in self.directories.iter_mut().skip(1) {
                     dir.changes = DirectoryChanges::default();
                     dir.changes.errors.push(message.clone());
                 }
@@ -80,23 +73,21 @@ impl MoveSources {
         }
     }
 
-    /// 按所属目录统计可移动项与冲突。`catalog` 为当前扫描，`center` 为仓库真实路径。
+    /// 按所属目录统计新增与重复的技能。`catalog` 为当前扫描，`center` 为仓库真实路径。
     fn inspect(&mut self, catalog: &ScanResult, center: &Path) {
         for dir in &mut self.directories {
             dir.changes = DirectoryChanges::default();
-            if dir.entry.move_to_center {
-                dir.changes.errors.extend(
-                    catalog
-                        .warnings
-                        .iter()
-                        .filter(|warning| {
-                            warning.split_once(": ").is_some_and(|(path, _)| {
-                                Path::new(path).starts_with(&dir.entry.path)
-                            })
-                        })
-                        .cloned(),
-                );
-            }
+            dir.changes.errors.extend(
+                catalog
+                    .warnings
+                    .iter()
+                    .filter(|warning| {
+                        warning
+                            .split_once(": ")
+                            .is_some_and(|(path, _)| Path::new(path).starts_with(&dir.entry.path))
+                    })
+                    .cloned(),
+            );
         }
         let mut repository: HashMap<&str, Vec<&Path>> = HashMap::new();
         for skill in catalog
