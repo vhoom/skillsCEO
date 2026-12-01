@@ -2655,6 +2655,7 @@ dependencies = [
  "flexi_logger",
  "image",
  "log",
+ "memmap2",
  "notify",
  "raw-window-handle",
  "rfd",

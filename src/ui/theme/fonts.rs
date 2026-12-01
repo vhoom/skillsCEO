@@ -5,14 +5,22 @@ pub(in crate::ui) fn display(size: f32) -> FontId {
     FontId::new(size, FontFamily::Name("heading".into()))
 }
 
+/// 只读映射字体文件，映射保留到进程结束。`path` 为字体文件路径。
+fn map(path: &str) -> Option<&'static [u8]> {
+    let file = std::fs::File::open(path).ok()?;
+    // SAFETY: 映射只读且永不解除；系统字体在运行期间不会被截断。
+    let mapped = unsafe { memmap2::Mmap::map(&file) }.ok()?;
+    Some(&**Box::leak(Box::new(mapped)))
+}
+
 /// 安装首个可用字体。`fonts` 为字体表，`name` 为键，`paths` 按优先级排列。
 fn load(fonts: &mut FontDefinitions, name: &str, paths: &[&str]) -> bool {
-    let Some(data) = paths.iter().find_map(|path| std::fs::read(path).ok()) else {
+    let Some(data) = paths.iter().find_map(|path| map(path)) else {
         return false;
     };
     fonts
         .font_data
-        .insert(name.to_owned(), FontData::from_owned(data).into());
+        .insert(name.to_owned(), FontData::from_static(data).into());
     true
 }
 
