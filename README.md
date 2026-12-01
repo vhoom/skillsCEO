@@ -7,6 +7,14 @@
 <p align="center">本地管理 AI Skills、提示词与项目指令的桌面工具</p>
 
 <p align="center">
+  简体中文 ·
+  <a href="README.en.md">English</a> ·
+  <a href="README.ja.md">日本語</a> ·
+  <a href="README.ru.md">Русский</a> ·
+  <a href="README.ko.md">한국어</a>
+</p>
+
+<p align="center">
   <a href="#主要功能">主要功能</a> ·
   <a href="#快速开始">快速开始</a> ·
   <a href="#使用方式">使用方式</a> ·
