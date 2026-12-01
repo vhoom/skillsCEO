@@ -26,7 +26,7 @@ pub fn render(app: &mut SkillsCeoApp, context: &egui::Context) {
             | Dialog::DeleteJunctions(_)
             | Dialog::ConfirmAgentRemoval(_)
             | Dialog::ReleaseChoice(_)
-            | Dialog::RemovePrompt => 580.0,
+            | Dialog::RemovePrompt(_) => 580.0,
             _ => 780.0,
         };
         let can_close = !matches!(&dialog, Dialog::ProjectInstructions(form) if form.dirty());
@@ -85,13 +85,11 @@ pub fn render(app: &mut SkillsCeoApp, context: &egui::Context) {
                             }
                         });
                     }
-                    Dialog::RemovePrompt => {
+                    Dialog::RemovePrompt(index) => {
                         ui.heading(app.text(Text::DeletePromptFile));
-                        if let Some(file) = app.prompts.original() {
-                            ui.label(file.path.display().to_string());
-                        }
+                        ui.label(app.prompts.files[index].path.display().to_string());
                         if confirm_delete(app, ui) {
-                            app.remove_prompt(context);
+                            app.remove_prompt(index, context);
                             app.dialog = None;
                         }
                     }

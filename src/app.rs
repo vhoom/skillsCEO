@@ -86,7 +86,7 @@ pub enum Dialog {
     AgentReminder(String),
     PromptName(PromptSaveForm),
     ReadPrompt(usize),
-    RemovePrompt,
+    RemovePrompt(usize),
     DeleteLocation(Removal),
     DeleteSkills(Arc<[Removal]>),
     DeleteProjectSkill(crate::infrastructure::project::ProjectRemoval),

@@ -14,6 +14,7 @@ use std::{io, path::Path};
 pub enum PromptRoute {
     Browse,
     New,
+    NewTemplate,
     Edit(usize),
     LoadTemplate(usize),
     Close,
@@ -212,6 +213,10 @@ impl SkillsCeoApp {
         self.prompts.editor = match next {
             PromptRoute::Browse | PromptRoute::Close => None,
             PromptRoute::New => Some(PromptEditor::default()),
+            PromptRoute::NewTemplate => Some(PromptEditor {
+                is_template: true,
+                ..Default::default()
+            }),
             PromptRoute::Edit(index) => Some(PromptEditor {
                 original: Some(index),
                 body: self.prompts.files[index].prompt.body.clone(),
@@ -261,18 +266,31 @@ impl SkillsCeoApp {
         Ok(())
     }
 
-    /// 删除当前文件并打开空白编辑器。`context` 为窗口上下文。
-    pub fn remove_prompt(&mut self, context: &egui::Context) {
-        let Some(file) = self.prompts.original() else {
+    /// 删除文件；删除正在编辑的文件时打开空白编辑器。`index` 为文件下标，`context` 为窗口上下文。
+    pub fn remove_prompt(&mut self, index: usize, context: &egui::Context) {
+        if let Err(error) = self.prompts.documents.remove(&self.prompts.files[index]) {
+            self.notify(self.prompt_error(&error), true);
             return;
-        };
-        match self.prompts.documents.remove(file) {
-            Ok(()) => {
-                self.prompts.editor = None;
-                self.open_prompts();
-                self.switch_prompt(PromptRoute::New, context);
+        }
+        self.prompts.files.remove(index);
+        let current = self
+            .prompts
+            .editor
+            .as_mut()
+            .and_then(|e| e.original.as_mut());
+        let deleted = match current {
+            Some(original) if *original == index => true,
+            Some(original) => {
+                if *original > index {
+                    *original -= 1;
+                }
+                false
             }
-            Err(error) => self.notify(self.prompt_error(&error), true),
+            None => false,
+        };
+        self.prompts.reindex();
+        if deleted {
+            self.switch_prompt(PromptRoute::New, context);
         }
     }
 
@@ -280,6 +298,33 @@ impl SkillsCeoApp {
     pub fn copy_prompt(&mut self, index: usize, context: &egui::Context) {
         context.copy_text(self.prompts.files[index].prompt.body.clone());
         self.notify(self.text(Text::Copied).into(), false);
+    }
+
+    /// 复制编辑中的正文。`context` 为剪贴板上下文。
+    pub fn copy_prompt_draft(&mut self, context: &egui::Context) {
+        let Some(editor) = &self.prompts.editor else {
+            return;
+        };
+        context.copy_text(editor.body.clone());
+        self.notify(self.text(Text::Copied).into(), false);
+    }
+
+    /// 把当前正文和模板标记转为未保存的新稿，原文件保持不变。
+    pub fn duplicate_prompt(&mut self) {
+        if let Some(editor) = &mut self.prompts.editor {
+            editor.original = None;
+            self.prompts.edit_session += 1;
+        }
+    }
+
+    /// 在系统文件管理器中打开当前文件所在的文件夹。
+    pub fn open_prompt_folder(&mut self) {
+        let Some(folder) = self.prompts.original().and_then(|file| file.path.parent()) else {
+            return;
+        };
+        if let Err(error) = crate::infrastructure::directories::open(folder) {
+            self.notify(self.prompt_error(&error), true);
+        }
     }
 
     /// 格式化文本文件错误。`error` 为文件名校验或磁盘操作的错误。

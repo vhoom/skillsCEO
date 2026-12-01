@@ -13,6 +13,8 @@ fn source(symbol: &str) -> Option<&'static [u8]> {
         "edit" => include_bytes!("../../../assets/icons/pencil.png"),
         "⌕" => include_bytes!("../../../assets/icons/search.png"),
         "star" => include_bytes!("../../../assets/icons/star.png"),
+        "plus" => include_bytes!("../../../assets/icons/plus.png"),
+        "trash" => include_bytes!("../../../assets/icons/trash.png"),
         _ => return None,
     })
 }
