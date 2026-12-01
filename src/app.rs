@@ -91,8 +91,6 @@ pub enum Dialog {
     DeleteProjectSkill(crate::infrastructure::project::ProjectRemoval),
     ProjectInstructions(ProjectInstructionsForm),
     DeleteJunctions(Arc<[JunctionRemoval]>),
-    /// 自动管理目录较仓库的新增与重复项。
-    ManagedChanges,
     /// 收纳完成后选择是否为原目录创建目录联接。
     ReleaseChoice(Arc<[Collected]>),
     /// 从 Agent 移除会删除唯一副本的确认。
@@ -176,12 +174,10 @@ pub struct SkillsCeoApp {
     pending_agent_reminder: Option<String>,
     /// 当前扫描是否包含收纳。
     scan_managing: bool,
-    /// 当前收纳是否由用户指定，无可收纳项时需要提示。
-    scan_explicit: bool,
-    /// 扫描完成后打开变化窗口。
-    show_changes_after_scan: bool,
-    /// 等待选择原目录处理方式的收纳结果。
-    pending_release: Option<Arc<[Collected]>>,
+    /// 本次收纳后原目录的处理：`None` 询问，`Some` 为是否创建目录联接。
+    collect_link: Option<bool>,
+    /// 等待处理原目录的收纳结果及处理方式，`None` 表示需询问。
+    pending_release: Option<(Arc<[Collected]>, Option<bool>)>,
     /// 最近一次目录检测的完成时间。
     last_scan: Instant,
     /// 后台技能文件操作。
@@ -259,8 +255,7 @@ impl SkillsCeoApp {
             agent_destinations: Default::default(),
             pending_agent_reminder: None,
             scan_managing: false,
-            scan_explicit: false,
-            show_changes_after_scan: false,
+            collect_link: None,
             pending_release: None,
             last_scan: Instant::now(),
             file_operation: None,
@@ -319,9 +314,6 @@ impl SkillsCeoApp {
         let agents = self.preferences.agent_directories.clone();
         let center = self.skills_center.clone();
         self.scan_managing = apply_to.is_some();
-        self.scan_explicit = apply_to
-            .as_ref()
-            .is_some_and(|request| !matches!(request, MoveRequest::Auto));
         self.pending_refresh = false;
         let index_store = self.load_error.is_none().then(|| self.index_store.clone());
         #[cfg(feature = "ui-preview")]
@@ -441,18 +433,19 @@ impl SkillsCeoApp {
 
     /// 提示收纳结果并排队原目录处理选择。`collected` 为已复制并核对的技能，`warnings` 为未收纳的原因。
     fn finish_collect(&mut self, collected: Vec<Collected>, warnings: Vec<String>) {
-        if !warnings.is_empty() || (!collected.is_empty() && self.scan_explicit) {
+        let ask = self.collect_link.is_none();
+        if !warnings.is_empty() || (!collected.is_empty() && ask) {
             let mut message = format!("{} · {}", self.text(Text::SkillsCollected), collected.len());
             for warning in &warnings {
                 message.push('\n');
                 message.push_str(warning);
             }
             self.notify(message, !warnings.is_empty());
-        } else if collected.is_empty() && self.scan_explicit {
+        } else if collected.is_empty() && ask {
             self.notify(self.text(Text::NothingToCollect).into(), false);
         }
         if !collected.is_empty() {
-            self.pending_release = Some(collected.into());
+            self.pending_release = Some((collected.into(), self.collect_link));
         }
     }
 
@@ -462,18 +455,9 @@ impl SkillsCeoApp {
             return;
         };
         match receiver.try_recv() {
-            Ok((mut result, destinations)) => {
+            Ok((result, destinations)) => {
                 self.agent_destinations = destinations;
                 self.last_scan = Instant::now();
-                for dir in &mut result.directories {
-                    if let Some(previous) = self
-                        .managed_directories
-                        .iter()
-                        .find(|prior| prior.root == dir.root)
-                    {
-                        dir.changes.mark_updates(&previous.changes);
-                    }
-                }
                 self.managed_directories = result.directories;
                 self.skill_index = result.catalog.index;
                 let hashes: std::collections::HashMap<_, _> = result
@@ -504,9 +488,6 @@ impl SkillsCeoApp {
                 if collecting {
                     self.finish_collect(result.collected, result.warnings);
                 }
-                if std::mem::take(&mut self.show_changes_after_scan) && self.dialog.is_none() {
-                    self.dialog = Some(Dialog::ManagedChanges);
-                }
             }
             Err(mpsc::TryRecvError::Disconnected) => {
                 self.last_scan = Instant::now();
@@ -534,7 +515,7 @@ impl eframe::App for SkillsCeoApp {
         });
         self.queue_import_paths(dropped_paths);
         self.start_queued_import(context);
-        self.show_pending_release();
+        self.show_pending_release(context);
         if self.dialog.is_none() {
             self.dialog = self
                 .pending_agent_reminder

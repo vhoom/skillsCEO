@@ -1,7 +1,4 @@
-use super::{
-    agents::{AgentOverlap, AgentPaths},
-    changes::DirectoryChanges,
-};
+use super::agents::{AgentOverlap, AgentPaths};
 use crate::{
     domain::{catalog::Skill, directory::DirectoryEntry},
     infrastructure::paths::resolve_directory,
@@ -11,13 +8,12 @@ use std::{
     path::{Path, PathBuf},
 };
 
-/// 来源目录、同一位置的配置别名及本次检测结果。
+/// 来源目录及同一位置的配置别名。
 #[derive(Clone)]
 pub struct ManagedDirectory {
     pub entry: DirectoryEntry,
     pub root: PathBuf,
     pub agent: AgentOverlap,
-    pub changes: DirectoryChanges,
     aliases: Vec<String>,
 }
 
@@ -72,7 +68,6 @@ impl MoveSources {
                 entry: entry.clone(),
                 root,
                 aliases: Vec::new(),
-                changes: DirectoryChanges::default(),
             });
         }
         Self {

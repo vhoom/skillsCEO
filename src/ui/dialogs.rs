@@ -211,7 +211,6 @@ pub fn render(app: &mut SkillsCeoApp, context: &egui::Context) {
                             app.confirm_agent_request(request, context);
                         }
                     }
-                    Dialog::ManagedChanges => super::managed_sources::changes_dialog(app, ui),
                     Dialog::ReleaseChoice(items) => {
                         super::managed_sources::release_dialog(app, ui, items)
                     }

@@ -25,7 +25,7 @@ impl SkillsCeoApp {
             .filter(|dir| dir.entry.move_to_center)
     }
 
-    /// 切换目录的自动管理，开启后立即收纳一次。`path` 为配置路径，`context` 用于重新检测。
+    /// 切换目录的自动管理，开启后立即收纳一次并创建目录联接。`path` 为配置路径，`context` 用于重新检测。
     pub fn toggle_management(&mut self, path: &str, context: &egui::Context) {
         if self.is_busy() {
             return;
@@ -52,18 +52,18 @@ impl SkillsCeoApp {
             self.preferences.skill_directories = original_sources;
             self.preferences.agent_directories = original_agents;
         } else if enabled {
-            self.collect(MoveRequest::Sources(vec![source.root]), context);
+            self.collect(MoveRequest::Sources(vec![source.root]), Some(true), context);
         } else {
             self.refresh(context);
         }
     }
 
-    /// 对单个目录执行一次收纳。`root` 为真实来源根目录，`context` 为刷新上下文。
+    /// 对单个目录执行一次收纳，完成后询问原目录处理方式。`root` 为真实来源根目录，`context` 为刷新上下文。
     pub fn collect_once(&mut self, root: &Path, context: &egui::Context) {
-        self.collect(MoveRequest::Sources(vec![root.to_owned()]), context);
+        self.collect(MoveRequest::Sources(vec![root.to_owned()]), None, context);
     }
 
-    /// 收纳技能库中勾选的外部技能。`context` 为刷新上下文。
+    /// 收纳技能库中勾选的外部技能，完成后询问原目录处理方式。`context` 为刷新上下文。
     pub fn move_selected_to_repository(&mut self, context: &egui::Context) {
         let documents: Vec<_> = self
             .selected_skills()
@@ -77,18 +77,12 @@ impl SkillsCeoApp {
             .map(|skill| skill.path.clone())
             .collect();
         if !documents.is_empty() {
-            self.collect(MoveRequest::Selected(documents), context);
+            self.collect(MoveRequest::Selected(documents), None, context);
         }
     }
 
-    /// 收纳检查窗口中的全部自动管理目录。`context` 为刷新上下文。
-    pub fn collect_auto_managed(&mut self, context: &egui::Context) {
-        self.dialog = None;
-        self.collect(MoveRequest::Auto, context);
-    }
-
-    /// 在后台复制范围内的技能到仓库，完成后询问原目录的处理方式。`request` 为范围，`context` 为刷新上下文。
-    fn collect(&mut self, request: MoveRequest, context: &egui::Context) {
+    /// 在后台复制范围内的技能到仓库。`request` 为范围，`link` 为原目录处理方式（`None` 完成后询问），`context` 为刷新上下文。
+    fn collect(&mut self, request: MoveRequest, link: Option<bool>, context: &egui::Context) {
         if self.load_error.is_some() || self.is_busy() || self.pending_release.is_some() {
             return;
         }
@@ -96,16 +90,11 @@ impl SkillsCeoApp {
         if self.preview.is_some() {
             return;
         }
+        self.collect_link = link;
         self.start_scan(Some(request), context);
     }
 
-    /// 检测后打开变化窗口。`context` 为刷新上下文。
-    pub fn check_changes(&mut self, context: &egui::Context) {
-        self.show_changes_after_scan = true;
-        self.refresh(context);
-    }
-
-    /// 每分钟自动收纳一次已纳入自动管理的目录。`context` 用于安排下次检测。
+    /// 每分钟收纳一次已纳入自动管理的目录并创建目录联接。`context` 用于安排下次检测。
     pub(super) fn auto_collect(&mut self, context: &egui::Context) {
         if self.is_busy()
             || self.dialog.is_some()
@@ -116,7 +105,7 @@ impl SkillsCeoApp {
         }
         let wait = CHECK_INTERVAL.saturating_sub(self.last_scan.elapsed());
         if wait.is_zero() {
-            self.collect(MoveRequest::Auto, context);
+            self.collect(MoveRequest::Auto, Some(true), context);
         } else {
             context.request_repaint_after(wait);
         }
@@ -129,9 +118,11 @@ impl SkillsCeoApp {
         link: bool,
         context: &egui::Context,
     ) {
-        self.dialog = None;
+        if matches!(self.dialog, Some(Dialog::ReleaseChoice(_))) {
+            self.dialog = None;
+        }
         if self.is_busy() {
-            self.pending_release = Some(items);
+            self.pending_release = Some((items, Some(link)));
             return;
         }
         self.start_operation(Text::ReleasingSkills, context, move || {
@@ -139,13 +130,17 @@ impl SkillsCeoApp {
         });
     }
 
-    /// 在主弹窗空闲时询问原目录处理方式。
-    pub(super) fn show_pending_release(&mut self) {
-        if self.dialog.is_none()
-            && !self.is_busy()
-            && let Some(items) = self.pending_release.take()
-        {
-            self.dialog = Some(Dialog::ReleaseChoice(items));
+    /// 空闲时处理排队的原目录，需询问的等主弹窗空闲再弹出。`context` 为刷新上下文。
+    pub(super) fn show_pending_release(&mut self, context: &egui::Context) {
+        if self.is_busy() {
+            return;
+        }
+        match self.pending_release.take() {
+            Some((items, Some(link))) => self.release_collected(items, link, context),
+            Some((items, None)) if self.dialog.is_none() => {
+                self.dialog = Some(Dialog::ReleaseChoice(items));
+            }
+            pending => self.pending_release = pending,
         }
     }
 }

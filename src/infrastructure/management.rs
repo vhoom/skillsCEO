@@ -10,7 +10,7 @@ mod changes;
 mod sources;
 mod transfer;
 pub use agents::AgentOverlap;
-pub use changes::SkillChange;
+use changes::SkillChange;
 pub use sources::{ManagedDirectory, MoveSources};
 pub use transfer::{Collected, ReleaseReport, release_all};
 
@@ -51,8 +51,7 @@ impl ManagedSkillRepository {
         let files = FileSkillRepository {
             center: real_center.as_deref().ok(),
         };
-        let mut catalog = files.scan(&directories);
-        sources.detect(&mut catalog, &real_center);
+        let catalog = files.scan(&directories);
         let mut scan = ManagedScan {
             catalog,
             directories: Vec::new(),
@@ -61,12 +60,17 @@ impl ManagedSkillRepository {
         };
         if let Some(request) = apply_to {
             match &real_center {
-                Ok(_) => {
-                    let items = requested(&sources, &scan.catalog, request, &mut scan.warnings);
+                Ok(real) => {
+                    let items = requested(
+                        &mut sources,
+                        &scan.catalog,
+                        real,
+                        request,
+                        &mut scan.warnings,
+                    );
                     collect_all(&items, &mut scan);
                     if !scan.collected.is_empty() {
                         scan.catalog = files.scan(&directories);
-                        sources.detect(&mut scan.catalog, &real_center);
                     }
                 }
                 Err(error) => scan.warnings.push(format!("{}: {error}", center.display())),
@@ -78,45 +82,31 @@ impl ManagedSkillRepository {
     }
 }
 
-/// 列出收纳范围内的新增和重复技能。`sources` 为检测结果，`catalog` 为扫描快照，`request` 为范围，`warnings` 收集无法收纳的所选技能。
+/// 列出收纳范围内的新增和重复技能。`sources` 为配置来源，`catalog` 为扫描快照，`center` 为仓库真实路径，`request` 为范围，`warnings` 收集无法收纳的原因。
 fn requested(
-    sources: &MoveSources,
+    sources: &mut MoveSources,
     catalog: &ScanResult,
+    center: &Path,
     request: &MoveRequest,
     warnings: &mut Vec<String>,
 ) -> Vec<SkillChange> {
-    fn items(dir: &ManagedDirectory) -> impl Iterator<Item = &SkillChange> {
-        dir.changes.pending.iter().chain(&dir.changes.duplicates)
-    }
     match request {
-        MoveRequest::Auto => sources
-            .directories
-            .iter()
-            .filter(|dir| dir.entry.move_to_center)
-            .flat_map(items)
-            .cloned()
-            .collect(),
-        MoveRequest::Sources(roots) => sources
-            .directories
-            .iter()
-            .filter(|dir| roots.contains(&dir.root))
-            .flat_map(items)
-            .cloned()
-            .collect(),
+        MoveRequest::Auto => {
+            sources.detect(catalog, center, |_, dir| dir.entry.move_to_center, warnings)
+        }
+        MoveRequest::Sources(roots) => sources.detect(
+            catalog,
+            center,
+            |_, dir| roots.contains(&dir.root),
+            warnings,
+        ),
         MoveRequest::Selected(documents) => {
-            let folders: HashSet<_> = catalog
-                .skills
-                .iter()
-                .filter(|skill| documents.contains(&skill.path))
-                .map(|skill| &skill.folder)
-                .collect();
-            let chosen: Vec<_> = sources
-                .directories
-                .iter()
-                .flat_map(items)
-                .filter(|item| folders.contains(&item.folder))
-                .cloned()
-                .collect();
+            let chosen = sources.detect(
+                catalog,
+                center,
+                |skill, _| documents.contains(&skill.path),
+                warnings,
+            );
             for document in documents {
                 match catalog.skills.iter().find(|skill| &skill.path == document) {
                     None => {

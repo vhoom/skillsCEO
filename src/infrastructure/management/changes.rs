@@ -1,6 +1,9 @@
-use super::MoveSources;
+use super::{ManagedDirectory, MoveSources};
 use crate::{
-    domain::{catalog::ScanResult, directory::DirectoryKind},
+    domain::{
+        catalog::{ScanResult, Skill},
+        directory::DirectoryKind,
+    },
     infrastructure::installation::same_contents,
 };
 use std::{
@@ -9,85 +12,26 @@ use std::{
     path::{Path, PathBuf},
 };
 
-/// 一次扫描中待处理的技能目录和文档内容标识。
-#[derive(Clone)]
-pub struct SkillChange {
+/// 待收纳的技能目录及其仓库位置。
+pub(super) struct SkillChange {
     /// 来源中的真实技能目录。
     pub folder: PathBuf,
-    /// 仓库中的移入位置或已有的相同副本。
+    /// 仓库中的新位置或已有的一致副本。
     pub target: PathBuf,
-    hash: String,
-    /// 与上次检测相比文档内容是否变化。
-    pub updated: bool,
-}
-
-/// 一个受管目录待移入、仓库已有相同副本的技能和读取错误。
-#[derive(Clone, Default)]
-pub struct DirectoryChanges {
-    pub pending: Vec<SkillChange>,
-    pub duplicates: Vec<SkillChange>,
-    pub errors: Vec<String>,
-}
-
-impl DirectoryChanges {
-    /// 判断是否有可整理的技能。
-    pub fn has_work(&self) -> bool {
-        !self.pending.is_empty() || !self.duplicates.is_empty()
-    }
-
-    /// 标识同一目录中文档有更新的技能。`previous` 为上次检测结果。
-    pub fn mark_updates(&mut self, previous: &Self) {
-        let known: HashMap<_, _> = previous
-            .pending
-            .iter()
-            .chain(&previous.duplicates)
-            .map(|item| (&item.folder, item))
-            .collect();
-        for item in self.pending.iter_mut().chain(&mut self.duplicates) {
-            item.updated = known
-                .get(&item.folder)
-                .is_some_and(|prior| prior.updated || prior.hash != item.hash);
-        }
-    }
 }
 
 impl MoveSources {
-    /// 检测各目录较仓库新增和重复的技能并记录读取错误。`catalog` 为扫描结果，`real_center` 为仓库路径的解析结果。
-    pub(super) fn detect(&mut self, catalog: &mut ScanResult, real_center: &io::Result<PathBuf>) {
-        let ready = match real_center {
-            Ok(center) => self
-                .protect_agent_links()
-                .map(|()| center)
-                .map_err(|error| error.to_string()),
-            Err(error) => Err(error.to_string()),
-        };
-        match ready {
-            Ok(center) => self.inspect(catalog, center),
-            Err(message) => {
-                for dir in self.directories.iter_mut().skip(1) {
-                    dir.changes = DirectoryChanges::default();
-                    dir.changes.errors.push(message.clone());
-                }
-                catalog.warnings.push(message);
-            }
-        }
-    }
-
-    /// 按所属目录统计新增与重复的技能。`catalog` 为当前扫描，`center` 为仓库真实路径。
-    fn inspect(&mut self, catalog: &ScanResult, center: &Path) {
-        for dir in &mut self.directories {
-            dir.changes = DirectoryChanges::default();
-            dir.changes.errors.extend(
-                catalog
-                    .warnings
-                    .iter()
-                    .filter(|warning| {
-                        warning
-                            .split_once(": ")
-                            .is_some_and(|(path, _)| Path::new(path).starts_with(&dir.entry.path))
-                    })
-                    .cloned(),
-            );
+    /// 列出范围内较仓库新增和重复的技能。`catalog` 为扫描结果，`center` 为仓库真实路径，`include` 判断技能及其所属目录是否在范围内，`warnings` 收集无法判定的原因。
+    pub(super) fn detect(
+        &mut self,
+        catalog: &ScanResult,
+        center: &Path,
+        include: impl Fn(&Skill, &ManagedDirectory) -> bool,
+        warnings: &mut Vec<String>,
+    ) -> Vec<SkillChange> {
+        if let Err(error) = self.protect_agent_links() {
+            warnings.push(error.to_string());
+            return Vec::new();
         }
         let mut repository: HashMap<&str, Vec<&Path>> = HashMap::new();
         for skill in catalog
@@ -100,6 +44,7 @@ impl MoveSources {
                 .or_default()
                 .push(&skill.folder);
         }
+        let mut changes = Vec::new();
         for skill in &catalog.skills {
             let folder = &skill.folder;
             if folder.starts_with(center) || skill.directory_kind != DirectoryKind::Normal {
@@ -108,10 +53,13 @@ impl MoveSources {
             let Some(name) = folder.file_name() else {
                 continue;
             };
-            let destination = center.join(name);
-            let Some(owner) = self.owner(skill) else {
+            if !self
+                .owner(skill)
+                .is_some_and(|owner| include(skill, &self.directories[owner]))
+            {
                 continue;
-            };
+            }
+            let destination = center.join(name);
             let copy = |target: &Path| same_contents(folder, target).unwrap_or(false);
             let found = match fs::symlink_metadata(&destination) {
                 Ok(_) if copy(&destination) => Ok((true, destination.clone())),
@@ -124,29 +72,15 @@ impl MoveSources {
                     })),
                 Err(error) => Err(error),
             };
-            let (duplicate, target) = match found {
-                Ok((false, target)) if self.blocked_destination(&target) => continue,
-                Ok(found) => found,
-                Err(error) => {
-                    self.directories[owner]
-                        .changes
-                        .errors
-                        .push(format!("{}: {error}", destination.display()));
-                    continue;
-                }
-            };
-            let changes = &mut self.directories[owner].changes;
-            let list = if duplicate {
-                &mut changes.duplicates
-            } else {
-                &mut changes.pending
-            };
-            list.push(SkillChange {
-                folder: folder.clone(),
-                target,
-                hash: skill.hash.clone(),
-                updated: false,
-            });
+            match found {
+                Ok((false, target)) if self.blocked_destination(&target) => {}
+                Ok((_, target)) => changes.push(SkillChange {
+                    folder: folder.clone(),
+                    target,
+                }),
+                Err(error) => warnings.push(format!("{}: {error}", destination.display())),
+            }
         }
+        changes
     }
 }
