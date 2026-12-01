@@ -1,7 +1,7 @@
 use super::SkillsCeoApp;
 use crate::{
     domain::{catalog::Collection, locale::Text},
-    infrastructure::import::{self, PackageResult, PreparedPackage},
+    infrastructure::import::{self, ImportAnalysis, PackageResult, PreparedPackage},
 };
 use eframe::egui;
 use std::{
@@ -36,6 +36,8 @@ pub struct RecognizedSkill {
     pub name: String,
     /// 完整文档原始字节的 SHA-256。
     pub hash: String,
+    /// 确认前的导入分析快照。
+    pub analysis: ImportAnalysis,
 }
 
 /// 技能导入批次的当前阶段。
@@ -120,8 +122,9 @@ impl SkillsCeoApp {
         if paths.is_empty() || self.import_state.is_some() {
             return;
         }
+        let center = self.skills_center.clone();
         let receiver = super::worker::run("import-prepare", context, move || {
-            paths.into_iter().map(import::prepare_package).collect()
+            import::prepare_packages(paths, &center)
         });
         self.import_state = Some(ImportState {
             phase: ImportPhase::Preparing(receiver),
@@ -158,6 +161,7 @@ impl SkillsCeoApp {
                                 .map(|skill| RecognizedSkill {
                                     name: skill.name.clone(),
                                     hash: skill.hash.clone(),
+                                    analysis: skill.analysis.clone(),
                                 })
                                 .collect(),
                             warnings: package.warnings.clone(),

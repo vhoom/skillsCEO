@@ -2,7 +2,7 @@ use crate::{
     domain::{catalog::SkillRepository, directory::DirectoryEntry},
     infrastructure::{
         files::FileSkillRepository,
-        installation::{InstallError, InstallOutcome, copy_directory, same_contents, skill_source},
+        installation::{InstallError, InstallOutcome, copy_directory},
     },
 };
 use std::{
@@ -10,6 +10,10 @@ use std::{
     path::{Path, PathBuf},
 };
 use tempfile::TempDir;
+
+mod analysis;
+pub use analysis::ImportAnalysis;
+use analysis::{ImportAnalyzer, inspect_destination};
 
 /// 一份待导入来源及其已识别技能。
 pub struct PreparedPackage {
@@ -31,6 +35,8 @@ pub struct PreparedSkill {
     pub hash: String,
     /// 技能入口文档路径。
     pub document: PathBuf,
+    /// 确认前对仓库和本批次目标的核对结果。
+    pub analysis: ImportAnalysis,
 }
 
 /// 一份来源的复制结果。
@@ -53,11 +59,11 @@ pub struct SkillResult {
     pub result: Result<InstallOutcome, InstallError>,
 }
 
-/// 解析路径并扫描其中的技能。`path` 为文件夹或 ZIP 压缩包。
-pub fn prepare(path: &Path) -> PreparedPackage {
+/// 解析路径并扫描其中的技能。`path` 为文件夹或 ZIP 压缩包，`analyzer` 为批次目标核对器。
+fn prepare(path: &Path, analyzer: &mut ImportAnalyzer<'_>) -> PreparedPackage {
     let name = package_name(path);
     if path.is_dir() {
-        return scan_package(path, name, None);
+        return scan_package(path, name, None, analyzer);
     }
     if !is_zip(path) {
         return PreparedPackage {
@@ -88,33 +94,26 @@ pub fn prepare(path: &Path) -> PreparedPackage {
         };
     }
     let root = archive.path().to_owned();
-    scan_package(&root, name, Some(archive))
+    scan_package(&root, name, Some(archive), analyzer)
 }
 
 /// 将已确认的技能复制到仓库。`document` 为入口文件，`center` 为仓库根目录。
 pub fn copy_to_repository(document: &Path, center: &Path) -> Result<InstallOutcome, InstallError> {
-    let (folder, source) = skill_source(document)?;
-    let destination = center.join(folder);
-    match fs::symlink_metadata(&destination) {
-        Ok(metadata) => {
-            return if metadata.is_dir() && same_contents(&source, &destination)? {
-                Ok(InstallOutcome::AlreadyPresent(destination))
-            } else {
-                Err(InstallError::DestinationExists(destination))
-            };
-        }
-        Err(error) if error.kind() == io::ErrorKind::NotFound => {}
-        Err(error) => return Err(error.into()),
-    }
-    if center.starts_with(&source) {
-        return Err(io::Error::other("Repository must be outside the source skill folder").into());
+    let (source, destination, present) = inspect_destination(document, center)?;
+    if present {
+        return Ok(InstallOutcome::AlreadyPresent(destination));
     }
     copy_directory(&source, &destination)?;
     Ok(InstallOutcome::Added(destination))
 }
 
-/// 保留与仓库扫描相同的入口识别规则。`root` 为解压根目录或来源文件夹。
-fn scan_package(root: &Path, name: String, archive: Option<TempDir>) -> PreparedPackage {
+/// 扫描技能并核对目标。`root` 为来源根目录，`name` 为包名，`archive` 持有解压目录，`analyzer` 为批次核对器。
+fn scan_package(
+    root: &Path,
+    name: String,
+    archive: Option<TempDir>,
+    analyzer: &mut ImportAnalyzer<'_>,
+) -> PreparedPackage {
     let scan = FileSkillRepository { center: None }.scan(&[DirectoryEntry::from_path(root)]);
     PreparedPackage {
         name,
@@ -124,6 +123,7 @@ fn scan_package(root: &Path, name: String, archive: Option<TempDir>) -> Prepared
             .map(|skill| PreparedSkill {
                 name: skill.name,
                 hash: skill.hash,
+                analysis: analyzer.analyze(&skill.path),
                 document: skill.path,
             })
             .collect(),
@@ -196,9 +196,13 @@ fn is_zip(path: &Path) -> bool {
         .is_some_and(|extension| extension.eq_ignore_ascii_case("zip"))
 }
 
-/// 保存一份来源的技能扫描和问题。`path` 为被拖入的目录或压缩包。
-pub fn prepare_package(path: PathBuf) -> PreparedPackage {
-    prepare(&path)
+/// 按导入顺序扫描来源并分析目标。`paths` 为目录或压缩包，`center` 为仓库根目录。
+pub fn prepare_packages(paths: Vec<PathBuf>, center: &Path) -> Vec<PreparedPackage> {
+    let mut analyzer = ImportAnalyzer::new(center);
+    paths
+        .into_iter()
+        .map(|path| prepare(&path, &mut analyzer))
+        .collect()
 }
 
 /// 将来源中的技能依次复制到仓库。`package` 为已确认来源，`center` 为仓库根目录。
