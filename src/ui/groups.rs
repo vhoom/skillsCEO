@@ -53,7 +53,7 @@ pub fn render(app: &mut SkillsCeoApp, ui: &mut egui::Ui, frame: &eframe::Frame) 
                             egui::collapsing_header::CollapsingState::load_with_default_open(
                                 ui.ctx(),
                                 ui.make_persistent_id("members"),
-                                true,
+                                false,
                             );
                         if let Some(action) = header(
                             ui,
