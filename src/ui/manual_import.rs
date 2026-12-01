@@ -15,7 +15,7 @@ pub(super) fn render(app: &mut SkillsCeoApp, ui: &mut egui::Ui) {
     chrome::page_header(ui, locale.text(Text::ManualImport), |ui| {
         if ui
             .add_enabled(
-                !app.is_scanning() && !app.is_file_operation_running(),
+                !app.is_busy(),
                 egui::Button::new(locale.text(Text::Refresh)),
             )
             .clicked()
@@ -90,7 +90,7 @@ fn editor(app: &mut SkillsCeoApp, ui: &mut egui::Ui) {
         return;
     };
     let locale = app.preferences.locale;
-    let idle = !app.is_scanning() && !app.is_file_operation_running();
+    let idle = !app.is_busy();
     let mut import = None;
     widgets::card(ui).show(ui, |ui| {
         ui.set_min_size(ui.available_size());

@@ -27,7 +27,7 @@ impl SkillsCeoApp {
 
     /// 校验并冻结删除范围。`documents` 为待删除的文档路径。
     fn confirm_skill_removals(&mut self, documents: Vec<PathBuf>) {
-        if documents.is_empty() || self.is_scanning() || self.is_file_operation_running() {
+        if documents.is_empty() || self.is_busy() {
             return;
         }
         let entries: Result<Vec<_>, _> = documents
@@ -51,7 +51,7 @@ impl SkillsCeoApp {
     /// 后台删除已确认的技能。`entries` 为不可变删除计划，`context` 用于刷新列表。
     pub fn remove_skills(&mut self, entries: Arc<[Removal]>, context: &egui::Context) {
         self.dialog = None;
-        if entries.is_empty() || self.is_scanning() || self.is_file_operation_running() {
+        if entries.is_empty() || self.is_busy() {
             return;
         }
         let sources = self.managed_directories.clone();

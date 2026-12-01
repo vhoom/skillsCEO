@@ -66,7 +66,7 @@ fn folder_list(app: &mut SkillsCeoApp, ui: &mut egui::Ui) {
                 let selected = app
                     .selected_project
                     .as_ref()
-                    .is_some_and(|p| p.index == index);
+                    .is_some_and(|p| p.root == project.root);
                 let row = Button::selectable(selected, &project.name)
                     .truncate()
                     .min_size(egui::vec2(ui.available_width(), metrics::CONTROL_HEIGHT));

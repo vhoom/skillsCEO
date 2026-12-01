@@ -1,9 +1,11 @@
+mod atomic;
 pub mod defaults;
 pub mod directories;
 mod discovery;
 pub mod files;
 pub mod import;
 pub mod installation;
+pub mod instance;
 pub mod links;
 pub mod logging;
 pub mod management;

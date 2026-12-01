@@ -100,7 +100,7 @@ impl SkillsCeoApp {
         if self.import_state.is_some() {
             return;
         }
-        if self.dialog.is_some() || self.is_scanning() || self.file_operation.is_some() {
+        if self.dialog.is_some() || self.is_busy() {
             return;
         }
         let paths = std::mem::take(&mut self.queued_import_paths);
@@ -209,7 +209,7 @@ impl SkillsCeoApp {
 
     /// 确认复制已识别技能。`context` 用于刷新仓库扫描。
     pub fn confirm_import(&mut self, context: &egui::Context) {
-        if self.is_scanning() || self.file_operation.is_some() {
+        if self.is_busy() {
             return;
         }
         let Some(state) = &mut self.import_state else {

@@ -1,5 +1,9 @@
 use serde::{Deserialize, Serialize};
 
+/// 读取设置前显示的重复启动提示，同时包含两种语言。
+pub const ALREADY_RUNNING: &str = "SkillsCEO 已在运行。
+SkillsCEO is already running.";
+
 /// 地区语言策略；新语言只需扩充词条表和此枚举。
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Locale {
@@ -103,6 +107,10 @@ pub enum Text {
     Repository,
     LinkRequiresManaged,
     ToggleAgentSkills,
+    AgentMixed,
+    AgentBatchAdd,
+    AgentBatchRemove,
+    UnsavedDraft,
     AgentToggleResult,
     SkillSources,
     AgentTargets,
@@ -376,9 +384,16 @@ impl Text {
                 "纳入统一管理仓库的技能可为 agents 创建快捷链接，否则复制技能目录。",
                 "Skills in the managed repository can be linked to agents; other skills are copied as directories.",
             ),
-            ToggleAgentSkills => (
-                "移除已添加的技能，添加其余技能",
-                "Remove installed skills and add the remaining skills",
+            ToggleAgentSkills => ("正在更新 agents 技能…", "Updating agent skills…"),
+            AgentMixed => (
+                "所选技能部分已添加，请使用右侧的添加或删除。",
+                "Some selected skills are already added. Use Add or Remove.",
+            ),
+            AgentBatchAdd => ("添加", "Add"),
+            AgentBatchRemove => ("删除", "Remove"),
+            UnsavedDraft => (
+                "当前弹窗有未保存的修改，请先保存或取消。",
+                "The open dialog has unsaved changes. Save or cancel it first.",
             ),
             AgentToggleResult => (
                 "已添加 {added}，已移除 {removed}，已存在 {present}，失败 {failed}",

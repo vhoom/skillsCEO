@@ -98,7 +98,7 @@ fn open(app: &mut SkillsCeoApp, page: Page, context: &egui::Context) {
         app.open_prompts();
     }
     if page == Page::Projects && !app.preferences.projects.is_empty() {
-        let index = app.selected_project.as_ref().map_or(0, |p| p.index);
+        let index = app.selected_project_index().unwrap_or(0);
         app.select_project(index, context);
     }
     app.dialog = None;

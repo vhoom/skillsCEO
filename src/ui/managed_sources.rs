@@ -14,7 +14,7 @@ use std::path::PathBuf;
 pub(super) fn render(app: &mut SkillsCeoApp, ui: &mut egui::Ui) {
     app.check_managed_changes(ui.ctx());
     let locale = app.preferences.locale;
-    let busy = app.is_scanning() || app.is_file_operation_running();
+    let busy = app.is_busy();
     let mut sources = app
         .managed_directories
         .iter()

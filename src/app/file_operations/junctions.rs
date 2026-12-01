@@ -25,7 +25,7 @@ impl SkillsCeoApp {
     /// 后台删除确认清单中的联接。`entries` 为确认的入口，`context` 为刷新上下文。
     pub fn remove_junctions(&mut self, entries: Arc<[JunctionRemoval]>, context: &egui::Context) {
         self.dialog = None;
-        if entries.is_empty() || self.is_scanning() || self.is_file_operation_running() {
+        if entries.is_empty() || self.is_busy() {
             return;
         }
         let mut peers = BTreeMap::new();

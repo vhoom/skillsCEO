@@ -108,7 +108,7 @@ pub fn render(
                             ui,
                             &app.preferences.projects,
                             app.preferences.locale,
-                            !app.is_scanning() && !app.is_file_operation_running(),
+                            !app.is_busy(),
                         ) {
                             app.add_to_project(index, vec![skill.path.clone()], ui.ctx());
                         }

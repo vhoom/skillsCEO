@@ -40,13 +40,9 @@ impl PreferencesStore {
         Ok(preferences)
     }
 
-    /// `preferences` 为完整状态；先写临时文件再替换，避免写入中断截断旧文件。
+    /// 原子保存完整设置。`preferences` 为当前状态。
     pub fn save(&self, preferences: &Preferences) -> Result<(), String> {
-        let parent = self.path.parent().ok_or("invalid settings path")?;
-        fs::create_dir_all(parent).map_err(|error| error.to_string())?;
         let json = serde_json::to_vec_pretty(preferences).map_err(|error| error.to_string())?;
-        let temporary = self.path.with_extension("json.tmp");
-        fs::write(&temporary, json).map_err(|error| error.to_string())?;
-        fs::rename(temporary, &self.path).map_err(|error| error.to_string())
+        super::atomic::write(&self.path, &json).map_err(|error| error.to_string())
     }
 }

@@ -37,7 +37,7 @@ mod projects;
 mod prompts;
 mod selection;
 mod worker;
-pub use agent_install::AgentAddState;
+pub use agent_install::{AgentAction, AgentAddState};
 pub use collections::GroupForm;
 pub use directories::{DirectoryNameForm, DirectoryNameTarget, directory_name_error};
 pub use import::ImportStage;
@@ -277,15 +277,19 @@ impl SkillsCeoApp {
         self.file_operation_status().is_some()
     }
 
+    /// 返回是否有扫描或文件任务占用技能目录。
+    pub fn is_busy(&self) -> bool {
+        self.is_scanning() || self.is_file_operation_running()
+    }
+
     /// `key` 为界面词条，按用户当前语言解析。
     pub fn text(&self, key: Text) -> &'static str {
         self.preferences.locale.text(key)
     }
 
-    /// `context` 用于扫描完成后唤醒 UI；正在扫描时忽略重复刷新。
+    /// 重新扫描技能目录，忙碌时排队；完成后保留仍存在的选择。`context` 用于唤醒界面。
     pub fn refresh(&mut self, context: &egui::Context) {
-        self.selected_paths.clear();
-        if self.file_operation.is_some() || self.is_scanning() {
+        if self.is_busy() {
             self.pending_refresh = true;
             return;
         }
@@ -294,7 +298,6 @@ impl SkillsCeoApp {
 
     /// 启动后台检测。`apply_to` 为要移入仓库的来源根目录，`context` 用于刷新界面。
     fn start_scan(&mut self, apply_to: Option<MoveRequest>, context: &egui::Context) {
-        self.selected_paths.clear();
         let entries = self.preferences.skill_directories.clone();
         let agents = self.preferences.agent_directories.clone();
         let center = self.skills_center.clone();
@@ -389,6 +392,33 @@ impl SkillsCeoApp {
         self.favorites_only = false;
         self.duplicate_view = None;
         self.selected_paths.clear();
+    }
+
+    /// 判断弹窗是否含未保存的输入。`dialog` 为当前弹窗。
+    fn dialog_dirty(&self, dialog: &Dialog) -> bool {
+        match dialog {
+            Dialog::ProjectInstructions(form) => form.dirty(),
+            Dialog::Group(form) => form.index.map_or(
+                !form.name.trim().is_empty() || !form.description.trim().is_empty(),
+                |index| {
+                    self.preferences.groups.get(index).is_none_or(|group| {
+                        group.name != form.name.trim()
+                            || group.description != form.description.trim()
+                    })
+                },
+            ),
+            Dialog::DirectoryName(form) => match &form.target {
+                DirectoryNameTarget::Add(_) => !form.name.trim().is_empty(),
+                DirectoryNameTarget::Rename(path) => self
+                    .preferences
+                    .directories(form.role)
+                    .iter()
+                    .find(|entry| &entry.path == path)
+                    .is_none_or(|entry| entry.name != form.name.trim()),
+            },
+            Dialog::NewProjectFolder { name, .. } => !name.trim().is_empty(),
+            _ => false,
+        }
     }
 
     /// 接收后台扫描快照，通道异常也会解除加载状态。
@@ -500,10 +530,16 @@ impl eframe::App for SkillsCeoApp {
             context.send_viewport_cmd(egui::ViewportCommand::CancelClose);
             self.notify(self.text(status).into(), false);
         } else if context.input(|input| input.viewport().close_requested())
-            && matches!(&self.dialog, Some(Dialog::ProjectInstructions(form)) if form.dirty())
+            && self
+                .dialog
+                .as_ref()
+                .is_some_and(|dialog| self.dialog_dirty(dialog))
         {
             context.send_viewport_cmd(egui::ViewportCommand::CancelClose);
-            self.page = Page::Projects;
+            if matches!(self.dialog, Some(Dialog::ProjectInstructions(_))) {
+                self.page = Page::Projects;
+            }
+            self.notify(self.text(Text::UnsavedDraft).into(), false);
         } else if context.input(|input| input.viewport().close_requested())
             && (self.prompts.dirty() || matches!(self.dialog, Some(Dialog::PromptName(_))))
         {
@@ -518,7 +554,7 @@ impl eframe::App for SkillsCeoApp {
         if !self.window_centered {
             self.window_centered = ui::window::center(context);
         }
-        if self.pending_refresh && !self.is_scanning() && self.file_operation.is_none() {
+        if self.pending_refresh && !self.is_busy() {
             self.pending_refresh = false;
             self.refresh(context);
         }

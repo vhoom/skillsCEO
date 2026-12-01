@@ -214,17 +214,14 @@ fn toolbar(app: &mut SkillsCeoApp, ui: &mut egui::Ui, sources: &[SkillSource]) {
 
 /// 绘制当前列表的选择操作。`app` 保存选择，`ui` 为容器，`paths` 为当前筛选结果的文档路径。
 fn selection_controls(app: &mut SkillsCeoApp, ui: &mut egui::Ui, paths: &BTreeSet<PathBuf>) {
-    ui.add_enabled_ui(
-        !paths.is_empty() && !app.is_scanning() && !app.is_file_operation_running(),
-        |ui| {
-            if ui.button(app.text(Text::SelectAll)).clicked() {
-                app.selected_paths = paths.clone();
-            }
-            if ui.button(app.text(Text::InvertSelection)).clicked() {
-                app.selected_paths = paths.difference(&app.selected_paths).cloned().collect();
-            }
-        },
-    );
+    ui.add_enabled_ui(!paths.is_empty() && !app.is_busy(), |ui| {
+        if ui.button(app.text(Text::SelectAll)).clicked() {
+            app.selected_paths = paths.clone();
+        }
+        if ui.button(app.text(Text::InvertSelection)).clicked() {
+            app.selected_paths = paths.difference(&app.selected_paths).cloned().collect();
+        }
+    });
 }
 
 /// 显示统计和列表入口。`app` 为状态，`ui` 为容器，`matched`、`sources`、`duplicates` 为匹配技能、来源和重复文档数。
@@ -308,10 +305,7 @@ fn summary(
                 }
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     if ui
-                        .add_enabled(
-                            !app.is_scanning() && !app.is_file_operation_running(),
-                            egui::Button::new(app.text(Text::Refresh)),
-                        )
+                        .add_enabled(!app.is_busy(), egui::Button::new(app.text(Text::Refresh)))
                         .clicked()
                     {
                         app.refresh(ui.ctx());

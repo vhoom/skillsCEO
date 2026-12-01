@@ -1,6 +1,6 @@
 use super::{Outcome, SkillsCeoApp};
 use crate::{
-    app::AgentAddState,
+    app::{AgentAction, AgentAddState},
     domain::{catalog::Skill, directory::DirectoryEntry, locale::Text},
     infrastructure::{
         installation::{
@@ -33,12 +33,13 @@ enum AgentError {
 }
 
 impl SkillsCeoApp {
-    /// 按每个目标的已安装状态切换。`documents` 为所选入口，`agent` 为目标，`state` 为按钮状态，`context` 用于刷新。
+    /// 按目标的已安装状态添加或移除。`documents` 为所选入口，`agent` 为目标，`state` 为按钮状态，`action` 为提交的操作，`context` 用于刷新。
     pub fn add_skill_documents(
         &mut self,
         documents: Vec<PathBuf>,
         agent: &DirectoryEntry,
         state: AgentAddState,
+        action: AgentAction,
         context: &egui::Context,
     ) {
         if let AgentAddState::Busy(reason) = state {
@@ -50,7 +51,10 @@ impl SkillsCeoApp {
             ));
             return;
         }
-        if documents.is_empty() || self.is_scanning() || self.is_file_operation_running() {
+        if documents.is_empty()
+            || self.is_busy()
+            || (action == AgentAction::Toggle && matches!(state, AgentAddState::Mixed))
+        {
             return;
         }
         let selected: HashSet<_> = documents.iter().collect();
@@ -73,7 +77,7 @@ impl SkillsCeoApp {
         for (name, skills) in slots {
             let target = PathBuf::from(&agent.path).join(name);
             match self.agent_add_state(&skills, agent) {
-                AgentAddState::Ready => {
+                AgentAddState::Ready if action != AgentAction::Remove => {
                     for skill in skills {
                         installs.push((
                             skill.path.clone(),
@@ -83,7 +87,7 @@ impl SkillsCeoApp {
                         ));
                     }
                 }
-                AgentAddState::Added => {
+                AgentAddState::Added if action != AgentAction::Add => {
                     if let Some(DestinationStatus::Added(plan)) =
                         self.agent_destinations.status(agent, skills[0])
                     {
@@ -97,6 +101,8 @@ impl SkillsCeoApp {
                         removals.push((target, Arc::clone(plan), peers));
                     }
                 }
+                AgentAddState::Ready | AgentAddState::Added => {}
+                AgentAddState::Occupied if action == AgentAction::Remove => {}
                 AgentAddState::Occupied => report
                     .errors
                     .push((target, AgentError::Target(Text::DestinationExists))),
@@ -104,6 +110,9 @@ impl SkillsCeoApp {
                     .errors
                     .push((target, AgentError::Target(Text::CheckAgentTarget))),
             }
+        }
+        if installs.is_empty() && removals.is_empty() && report.errors.is_empty() {
+            return;
         }
         let center = self.skills_center.clone();
         let agent = agent.clone();

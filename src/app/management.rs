@@ -16,7 +16,7 @@ impl SkillsCeoApp {
 
     /// 切换整个目录的管理状态。`path` 为配置路径，`context` 用于重新检测。
     pub fn toggle_management(&mut self, path: &str, context: &egui::Context) {
-        if self.is_file_operation_running() || self.is_scanning() {
+        if self.is_busy() {
             return;
         }
         let Some(source) = self
@@ -51,7 +51,7 @@ impl SkillsCeoApp {
 
     /// 将指定受管目录的待整理技能移入仓库。`root` 为真实来源根目录，`context` 为刷新上下文。
     pub fn move_managed_source(&mut self, root: &Path, context: &egui::Context) {
-        if self.load_error.is_some() || self.is_scanning() || self.is_file_operation_running() {
+        if self.load_error.is_some() || self.is_busy() {
             return;
         }
         #[cfg(feature = "ui-preview")]
@@ -67,7 +67,7 @@ impl SkillsCeoApp {
 
     /// 将当前勾选的外部技能移至仓库。`context` 为刷新上下文。
     pub fn move_selected_to_repository(&mut self, context: &egui::Context) {
-        if self.load_error.is_some() || self.is_scanning() || self.is_file_operation_running() {
+        if self.load_error.is_some() || self.is_busy() {
             return;
         }
         let documents: Vec<_> = self

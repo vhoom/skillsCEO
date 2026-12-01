@@ -3,7 +3,7 @@ use super::{
     widgets,
 };
 use crate::{
-    app::{CollectionKind, SkillsCeoApp},
+    app::{AgentAction, AgentAddState, CollectionKind, SkillsCeoApp},
     domain::locale::Text,
 };
 use eframe::egui;
@@ -40,7 +40,7 @@ pub(super) fn toolbar(app: &mut SkillsCeoApp, ui: &mut egui::Ui) {
         }
         return;
     }
-    let enabled = !app.is_scanning() && !app.is_file_operation_running();
+    let enabled = !app.is_busy();
     let movable = enabled
         && app.selected_skills().iter().any(|skill| {
             !matches!(
@@ -77,7 +77,7 @@ pub(super) fn toolbar(app: &mut SkillsCeoApp, ui: &mut egui::Ui) {
                         ui,
                         &app.preferences.projects,
                         app.preferences.locale,
-                        !app.is_scanning() && !app.is_file_operation_running(),
+                        !app.is_busy(),
                     ) {
                         let documents = app
                             .selected_skills()
@@ -110,32 +110,46 @@ fn collection_targets(app: &mut SkillsCeoApp, ui: &mut egui::Ui, kind: Collectio
     });
 }
 
-/// 列出已配置的 agent 并提交所选技能。`app` 为添加策略与选择，`ui` 为下拉列表。
+/// 列出已配置的 agent 并提交所选技能；部分已添加时改用添加和删除按钮。`app` 为添加策略与选择，`ui` 为下拉列表。
 fn agent_targets(app: &mut SkillsCeoApp, ui: &mut egui::Ui) {
     if app.preferences.agent_directories.is_empty() {
         ui.weak(app.text(Text::NoAgents));
         return;
     }
     let skills = app.selected_skills();
-    ui.set_min_width(160.0);
+    let locale = app.preferences.locale;
+    let add = locale.text(Text::AgentBatchAdd);
+    let remove = locale.text(Text::AgentBatchRemove);
+    let actions_width = widgets::button_width(ui, add)
+        + widgets::button_width(ui, remove)
+        + ui.spacing().item_spacing.x * 2.0;
+    ui.set_min_width(160.0 + actions_width);
     let mut chosen = None;
     for agent in &app.preferences.agent_directories {
         let state = app.agent_add_state(&skills, agent);
-        if super::agent_button::show(
-            ui,
-            agent,
-            ui.available_width(),
-            state,
-            app.preferences.locale,
-        )
-        .clicked()
-        {
-            chosen = Some((agent.clone(), state));
-            ui.close();
-        }
+        let mixed = matches!(state, AgentAddState::Mixed);
+        ui.horizontal(|ui| {
+            let width = if mixed {
+                ui.available_width() - actions_width
+            } else {
+                ui.available_width()
+            };
+            if super::agent_button::show(ui, agent, width, state, locale).clicked() && !mixed {
+                chosen = Some((agent.clone(), state, AgentAction::Toggle));
+            }
+            if mixed {
+                if ui.button(add).clicked() {
+                    chosen = Some((agent.clone(), state, AgentAction::Add));
+                }
+                if ui.button(remove).clicked() {
+                    chosen = Some((agent.clone(), state, AgentAction::Remove));
+                }
+            }
+        });
     }
-    if let Some((agent, state)) = chosen {
+    if let Some((agent, state, action)) = chosen {
+        ui.close();
         let documents = skills.iter().map(|skill| skill.path.clone()).collect();
-        app.add_skill_documents(documents, &agent, state, ui.ctx());
+        app.add_skill_documents(documents, &agent, state, action, ui.ctx());
     }
 }

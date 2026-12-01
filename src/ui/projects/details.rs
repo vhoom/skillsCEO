@@ -21,13 +21,15 @@ enum InstructionAction {
 
 /// 展示项目目录、已安装技能和指令正文。`app` 提供项目快照，`ui` 为详情栏。
 pub(super) fn show(app: &mut SkillsCeoApp, ui: &mut egui::Ui) {
+    let Some(index) = app.selected_project_index() else {
+        return;
+    };
     let Some(selected) = &app.selected_project else {
         return;
     };
-    let index = selected.index;
     let project = &app.preferences.projects[index];
     let locale = app.preferences.locale;
-    let can_remove = !app.is_scanning() && !app.is_file_operation_running();
+    let can_remove = !app.is_busy();
     let refresh = {
         let (_, refresh) = egui::Sides::new().shrink_left().show(
             ui,
