@@ -1,6 +1,6 @@
 use super::widgets;
 use crate::{
-    app::{Dialog, SkillsCeoApp},
+    app::SkillsCeoApp,
     domain::locale::{Locale, Text},
     infrastructure::{
         directories,
@@ -87,6 +87,10 @@ pub(super) fn release_dialog(app: &mut SkillsCeoApp, ui: &mut egui::Ui, items: A
     ui.add_space(8.0);
     let choice = ui
         .horizontal(|ui| {
+            if super::dialog_buttons::cancel_clicked(ui, locale.text(Text::Cancel)) {
+                app.dialog = None;
+                return None;
+            }
             if ui.button(locale.text(Text::DontLink)).clicked() {
                 return Some(false);
             }
@@ -118,9 +122,4 @@ pub(super) fn agent_mark(ui: &mut egui::Ui, locale: Locale, mark: AgentOverlap) 
         AgentOverlap::ContainsAgent => Text::ContainsAgentSource,
     };
     widgets::badge(ui, locale.text(text), false);
-}
-
-/// 判断弹窗是否只能通过按钮关闭。`dialog` 为当前弹窗。
-pub(super) fn requires_choice(dialog: &Dialog) -> bool {
-    matches!(dialog, Dialog::ReleaseChoice(_))
 }

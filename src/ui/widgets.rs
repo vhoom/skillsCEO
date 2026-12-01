@@ -16,8 +16,27 @@ pub enum SkillBadge<'a> {
     DirectoryLink(Option<&'a Path>, Locale),
     /// 去重技能的主要来源目录。
     Source,
+    /// 技能所属的组。
+    Group,
     /// 用户设置的标签。
     UserTag,
+}
+
+impl SkillBadge<'_> {
+    /// 选择分类前景与底色。`ui` 提供当前明暗主题和表面颜色。
+    fn colors(&self, ui: &egui::Ui) -> (Color32, Color32) {
+        let palette = Palette::of(ui);
+        let dark = ui.visuals().dark_mode;
+        let color = match (self, dark) {
+            (Self::DirectoryLink(..), _) => palette.accent,
+            (Self::Source, false) => Color32::from_rgb(44, 99, 171),
+            (Self::Source, true) => Color32::from_rgb(143, 188, 247),
+            (Self::Group, false) => Color32::from_rgb(119, 73, 169),
+            (Self::Group, true) => Color32::from_rgb(202, 166, 240),
+            (Self::UserTag, _) => palette.warning,
+        };
+        (color, color.lerp_to_gamma(palette.surface, 0.88))
+    }
 }
 
 /// 显示链接类型。`ui` 为容器，`locale` 为语言，`kind` 为目录类型。
@@ -128,15 +147,7 @@ pub fn badge(ui: &mut egui::Ui, label: &str, accent: bool) {
 
 /// 绘制技能语义标签。`ui` 为容器，`label` 为文字，`kind` 为标签类别。
 pub fn skill_badge(ui: &mut egui::Ui, label: &str, kind: SkillBadge<'_>) {
-    let palette = Palette::of(ui);
-    let color = match kind {
-        SkillBadge::DirectoryLink(..) => palette.accent,
-        SkillBadge::Source | SkillBadge::UserTag => palette.muted,
-    };
-    let fill = match kind {
-        SkillBadge::DirectoryLink(..) => palette.accent_soft,
-        SkillBadge::Source | SkillBadge::UserTag => palette.background,
-    };
+    let (color, fill) = kind.colors(ui);
     let badge = colored_badge(ui, label, color, fill);
     if let SkillBadge::DirectoryLink(Some(target), locale) = kind {
         badge.on_hover_ui(|ui| {
@@ -181,8 +192,8 @@ pub fn group_badges(ui: &mut egui::Ui, groups: &[Collection], hash: &str) {
 
 /// 绘制带完整组名和说明提示的标签。`ui` 为标题行，`group` 为所属技能组。
 pub fn group_badge(ui: &mut egui::Ui, group: &Collection) {
-    let palette = Palette::of(ui);
-    colored_badge(ui, &group.name, palette.muted, palette.background).on_hover_ui(|ui| {
+    let (color, fill) = SkillBadge::Group.colors(ui);
+    colored_badge(ui, &group.name, color, fill).on_hover_ui(|ui| {
         ui.label(egui::RichText::new(&group.name).strong());
         if !group.description.is_empty() {
             ui.label(&group.description);

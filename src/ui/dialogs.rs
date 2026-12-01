@@ -29,8 +29,7 @@ pub fn render(app: &mut SkillsCeoApp, context: &egui::Context) {
             | Dialog::RemovePrompt => 580.0,
             _ => 780.0,
         };
-        let can_close = !matches!(&dialog, Dialog::ProjectInstructions(form) if form.dirty())
-            && !super::managed_sources::requires_choice(&dialog);
+        let can_close = !matches!(&dialog, Dialog::ProjectInstructions(form) if form.dirty());
         let width = (context.content_rect().width() - 80.0).clamp(400.0, max_width);
         let palette = Palette::new(context.style().visuals.dark_mode);
         let modal = egui::Modal::new(egui::Id::new("skillsceo_dialog"))
