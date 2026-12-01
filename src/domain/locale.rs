@@ -429,8 +429,8 @@ impl Text {
                 "Create directory links for the collected skills after cleaning up their original folders?",
             ),
             ReleaseBody => (
-                "{count} 个 skills 已复制到仓库并核对一致。两种选择都会在再次核对后删除下列原目录；选择“创建”会在原位置创建指向仓库的目录联接。",
-                "{count} skills were copied into the repository and verified. Either choice deletes the original folders below after checking them again. Create also adds a link to the repository copy at each original location.",
+                "{count} 个 skills 已复制到仓库并核对一致。“不创建”和“创建”都会在再次核对后删除下列原目录，“创建”还会在原位置创建指向仓库的目录联接；“取消”保留原目录。",
+                "{count} skills were copied into the repository and verified. Don't create and Create both delete the original folders below after checking them again; Create also adds a link to the repository copy at each original location. Cancel keeps the original folders.",
             ),
             DontLink => ("不创建", "Don't create"),
             CreateLink => ("创建", "Create"),

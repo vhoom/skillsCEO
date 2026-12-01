@@ -9,5 +9,5 @@ foreach ($arch in 'x64', 'x86') {
     if ($LASTEXITCODE -ne 0) { throw "构建失败：$arch" }
 
     Copy-Item "target/package-build/$target/release/skillsceo.exe" `
-        "dist/SkillsCEO-1.11.29-windows-$arch.exe" -Force
+        "dist/SkillsCEO-1.12.1-windows-$arch.exe" -Force
 }

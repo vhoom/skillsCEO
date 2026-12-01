@@ -1,6 +1,6 @@
 [package]
 name = "skillsceo"
-version = "1.11.30"
+version = "1.12.1"
 edition = "2024"
 
 [features]
