@@ -65,7 +65,7 @@ pub(super) fn render(app: &mut SkillsCeoApp, ui: &mut egui::Ui) {
                         .on_hover_text(&source.entry.name);
                     },
                     |ui| {
-                        if !changes.pending.is_empty()
+                        if changes.has_work()
                             && ui
                                 .add_enabled(
                                     !busy,
@@ -88,18 +88,13 @@ pub(super) fn render(app: &mut SkillsCeoApp, ui: &mut egui::Ui) {
                 {
                     open = Some(PathBuf::from(&source.entry.path));
                 }
-                if changes.pending.is_empty()
-                    && changes.conflicts.is_empty()
-                    && changes.errors.is_empty()
-                {
+                if !changes.has_work() && changes.errors.is_empty() {
                     ui.weak(locale.text(Text::NoPendingChanges));
                 }
                 change_list(ui, locale, Text::PendingSkills, &changes.pending);
-                if !changes.conflicts.is_empty() {
-                    change_list(ui, locale, Text::ConflictingSkills, &changes.conflicts);
-                    if ui.link(locale.text(Text::OpenRepository)).clicked() {
-                        open = Some(app.skills_center_path().to_owned());
-                    }
+                change_list(ui, locale, Text::RepositoryCopies, &changes.duplicates);
+                if changes.has_work() && ui.link(locale.text(Text::OpenRepository)).clicked() {
+                    open = Some(app.skills_center_path().to_owned());
                 }
                 if let Some(first) = changes.errors.first() {
                     ui.add(widgets::truncated_label(

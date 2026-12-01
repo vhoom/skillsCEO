@@ -15,6 +15,7 @@ use std::{
 };
 
 mod agents;
+pub use agents::AgentRequest;
 mod junctions;
 mod skills;
 

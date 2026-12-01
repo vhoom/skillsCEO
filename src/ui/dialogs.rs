@@ -24,6 +24,7 @@ pub fn render(app: &mut SkillsCeoApp, context: &egui::Context) {
             | Dialog::DeleteSkills(_)
             | Dialog::DeleteProjectSkill(_)
             | Dialog::DeleteJunctions(_)
+            | Dialog::ConfirmAgentRemoval(_)
             | Dialog::RemovePrompt => 580.0,
             _ => 780.0,
         };
@@ -184,6 +185,28 @@ pub fn render(app: &mut SkillsCeoApp, context: &egui::Context) {
                             });
                         if confirm_delete(app, ui) {
                             app.remove_junctions(entries, context);
+                        }
+                    }
+                    Dialog::ConfirmAgentRemoval(request) => {
+                        ui.heading(app.text(Text::SoleCopyTitle));
+                        ui.label(
+                            app.text(Text::SoleCopyBody)
+                                .replace("{agent}", &request.agent.name),
+                        );
+                        egui::ScrollArea::vertical()
+                            .max_height(context.content_rect().height() * 0.5)
+                            .show(ui, |ui| {
+                                for folder in &request.sole_copies {
+                                    ui.add(
+                                        egui::Label::new(
+                                            RichText::new(folder.to_string_lossy()).monospace(),
+                                        )
+                                        .wrap(),
+                                    );
+                                }
+                            });
+                        if confirm_delete(app, ui) {
+                            app.confirm_agent_request(request, context);
                         }
                     }
                     Dialog::Group(form) => super::groups::group_form(app, ui, form),

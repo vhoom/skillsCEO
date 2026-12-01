@@ -58,9 +58,12 @@ impl SkillsCeoApp {
         if self.preview.is_some() {
             return;
         }
-        if self.managed_directories.iter().skip(1).any(|dir| {
-            dir.root == root && dir.entry.move_to_center && !dir.changes.pending.is_empty()
-        }) {
+        if self
+            .managed_directories
+            .iter()
+            .skip(1)
+            .any(|dir| dir.root == root && dir.entry.move_to_center && dir.changes.has_work())
+        {
             self.start_scan(Some(MoveRequest::Source(root.to_owned())), context);
         }
     }

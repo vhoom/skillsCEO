@@ -60,16 +60,14 @@ impl ManagedSkillRepository {
             None
         };
         sources.detect(&mut catalog, &real_center);
-        if let (Some(MoveRequest::Source(source_root)), Ok(center)) = (apply_to, &real_center)
+        if let (Some(MoveRequest::Source(source_root)), Ok(_)) = (apply_to, &real_center)
             && let Some(index) = sources.directories.iter().position(|dir| {
-                dir.root == *source_root
-                    && dir.entry.move_to_center
-                    && !dir.changes.pending.is_empty()
+                dir.root == *source_root && dir.entry.move_to_center && dir.changes.has_work()
             })
         {
             let documents = tracked_documents(&catalog, stored_ids);
-            let (moved_roots, warnings) =
-                move_pending(&sources.directories[index].changes.pending, center);
+            let changes = &sources.directories[index].changes;
+            let (moved_roots, warnings) = organize(&changes.pending, &changes.duplicates);
             move_warning = warnings.first().cloned();
             moved = moved_roots.len();
             if moved > 0 {
@@ -100,23 +98,26 @@ impl ManagedSkillRepository {
                 .filter(|skill| selected.contains(&skill.path) && !skill.folder.starts_with(center))
                 .map(|skill| skill.folder.clone())
                 .collect();
-            let pending: Vec<_> = sources
-                .directories
+            let select = |items: fn(&ManagedDirectory) -> &Vec<SkillChange>| -> Vec<SkillChange> {
+                sources
+                    .directories
+                    .iter()
+                    .flat_map(items)
+                    .filter(|item| folders.contains(&item.folder))
+                    .cloned()
+                    .collect()
+            };
+            let pending = select(|dir| &dir.changes.pending);
+            let duplicates = select(|dir| &dir.changes.duplicates);
+            let allowed: HashSet<_> = pending
                 .iter()
-                .flat_map(|dir| &dir.changes.pending)
-                .filter(|item| folders.contains(&item.folder))
-                .cloned()
+                .chain(&duplicates)
+                .map(|item| &item.folder)
                 .collect();
-            let allowed: HashSet<_> = pending.iter().map(|item| &item.folder).collect();
             let mut warnings: Vec<_> = folders
                 .iter()
                 .filter(|folder| !allowed.contains(folder))
-                .map(|folder| {
-                    format!(
-                        "{}: move unavailable or destination exists",
-                        folder.display()
-                    )
-                })
+                .map(|folder| format!("{}: organize unavailable", folder.display()))
                 .collect();
             warnings.extend(
                 selected
@@ -124,7 +125,7 @@ impl ManagedSkillRepository {
                     .filter(|path| !catalog.skills.iter().any(|skill| &skill.path == *path))
                     .map(|path| format!("{}: skill no longer available", path.display())),
             );
-            let (moved_roots, errors) = move_pending(&pending, center);
+            let (moved_roots, errors) = organize(&pending, &duplicates);
             warnings.extend(errors);
             moved = moved_roots.len();
             move_warning = warnings.first().cloned();
@@ -169,32 +170,37 @@ fn tracked_documents(catalog: &ScanResult, stored_ids: &[String]) -> HashMap<Str
     documents
 }
 
-/// 移动一个目录内全部待整理的技能。`pending` 为待移动的真实目录，`center` 为仓库。
-fn move_pending(
+/// 整理技能：待移入的移到仓库，已有相同副本的删除，原位置均改为指向仓库的链接。`pending` 为待移入项，`duplicates` 为仓库已有副本的项。
+fn organize(
     pending: &[SkillChange],
-    center: &Path,
+    duplicates: &[SkillChange],
 ) -> (HashMap<PathBuf, PathBuf>, Vec<String>) {
-    let mut candidates: Vec<_> = pending.iter().map(|item| &item.folder).collect();
-    candidates.sort_by_key(|path| (path.components().count(), *path));
+    let mut candidates: Vec<_> = pending
+        .iter()
+        .map(|item| (item, false))
+        .chain(duplicates.iter().map(|item| (item, true)))
+        .collect();
+    candidates.sort_by_key(|(item, _)| (item.folder.components().count(), item.folder.clone()));
     let mut attempted = HashSet::new();
     let mut moved_roots = HashMap::new();
     let mut warnings = Vec::new();
-    for source in candidates {
-        let Some(name) = source.file_name() else {
-            continue;
-        };
-        let destination = center.join(name);
-        // 嵌套技能由最外层技能整体迁移，发生冲突时也保留完整源目录。
-        if source.ancestors().any(|path| attempted.contains(path)) {
+    for (item, duplicate) in candidates {
+        // 嵌套技能由最外层技能整体处理。
+        if item.folder.ancestors().any(|path| attempted.contains(path)) {
             continue;
         }
-        attempted.insert(source.clone());
-        match transfer::move_directory(source, &destination) {
+        attempted.insert(item.folder.clone());
+        let result = if duplicate {
+            transfer::replace_with_link(&item.folder, &item.target)
+        } else {
+            transfer::move_and_link(&item.folder, &item.target)
+        };
+        match result {
             Ok(warning) => {
-                moved_roots.insert(source.clone(), destination);
+                moved_roots.insert(item.folder.clone(), item.target.clone());
                 warnings.extend(warning);
             }
-            Err(error) => warnings.push(format!("{}: {error}", source.display())),
+            Err(error) => warnings.push(format!("{}: {error}", item.folder.display())),
         }
     }
     (moved_roots, warnings)

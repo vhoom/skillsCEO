@@ -40,6 +40,7 @@ mod worker;
 pub use agent_install::{AgentAction, AgentAddState};
 pub use collections::GroupForm;
 pub use directories::{DirectoryNameForm, DirectoryNameTarget, directory_name_error};
+pub use file_operations::AgentRequest;
 pub use import::ImportStage;
 pub use manual_import::ManualImport;
 pub use projects::{ProjectInstructionsForm, ProjectSelection, ProjectView};
@@ -89,6 +90,8 @@ pub enum Dialog {
     DeleteProjectSkill(crate::infrastructure::project::ProjectRemoval),
     ProjectInstructions(ProjectInstructionsForm),
     DeleteJunctions(Arc<[JunctionRemoval]>),
+    /// 从 Agent 移除会删除唯一副本的确认。
+    ConfirmAgentRemoval(AgentRequest),
     DirectoryName(DirectoryNameForm),
     /// 正在创建或编辑的技能组。
     Group(GroupForm),

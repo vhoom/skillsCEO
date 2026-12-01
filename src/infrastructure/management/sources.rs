@@ -89,13 +89,17 @@ impl MoveSources {
         Ok(())
     }
 
-    /// 取得可完整移动该技能的来源下标。`skill` 为扫描结果，`destination` 为仓库目标。
-    pub(super) fn owner(&self, skill: &Skill, destination: &Path) -> Option<usize> {
+    /// 判断仓库目标是否落在 Agent 目录或其链接范围内。`destination` 为待移入的仓库位置。
+    pub(super) fn blocked_destination(&self, destination: &Path) -> bool {
+        self.agents.overlap(destination) != AgentOverlap::None
+            || self.protected.overlap(destination) != AgentOverlap::None
+    }
+
+    /// 取得可整体整理该技能的受管来源下标。`skill` 为扫描结果。
+    pub(super) fn owner(&self, skill: &Skill) -> Option<usize> {
         let source = &skill.folder;
         if self.agents.contains_root(source)
-            || self.agents.overlap(destination) != AgentOverlap::None
             || self.protected.overlap(source) != AgentOverlap::None
-            || self.protected.overlap(destination) != AgentOverlap::None
             || self
                 .directories
                 .iter()
