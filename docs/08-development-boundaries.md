@@ -8,6 +8,7 @@
 | `cargo win64` | Debug 构建 `x86_64-pc-windows-msvc` |
 | `cargo win32` | Debug 构建 `i686-pc-windows-msvc` |
 | `cargo winarm64` | Debug 构建 `aarch64-pc-windows-msvc` |
+| Windows 程序图标 | `build.rs` 把 `assets/brand/logo.ico` 嵌入 exe，资源管理器和快捷方式显示该图标；窗口和任务栏图标由运行时 `logo.png` 设置 |
 | 构建目标依赖缺失 | 需要对应 Rust target、Windows SDK 和 MSVC；别名不负责安装环境 |
 | GitHub Windows workflow | 仅 `workflow_dispatch` 手动触发；x64/x86/ARM64 独立矩阵，默认 Debug，可手工选 Release；上传免安装 ZIP 和 SHA-256 校验文件，不创建 Release |
 | `ui-preview` 编译 feature | 加入 PNG 和原生窗口检测依赖；仅编译 feature 不自动截图 |
@@ -64,6 +65,6 @@
 | `app/prompts*`、`infrastructure/prompts*`、`ui/prompts*` | 提示词与模板读写 | 06 |
 | `app/import.rs`、`infrastructure/import.rs`、`ui/import_skills.rs` | 文件夹/ZIP 导入 | 07 |
 | `ui/mod.rs`、`navigation.rs`、`dialogs.rs`、`dialog_buttons.rs`、`chrome.rs`、`widgets.rs`、`icons.rs`、`theme*`、`window.rs` | 页面组织、弹窗、键盘、公共组件、主题和窗口 | 01–07 |
-| `preview*`、`.cargo/config.toml`、`.github/workflows/windows-build.yml`、`Cargo.toml` | 开发截图、平台构建和依赖配置 | 08 |
+| `preview*`、`.cargo/config.toml`、`.github/workflows/windows-build.yml`、`Cargo.toml`、`build.rs` | 开发截图、平台构建和依赖配置 | 08 |
 
 本目录不把项目 `skills/` 下供开发使用的第三方设计资料当作 SkillsCEO 已实现的运行功能；运行能力以上述 `src/` 代码及构建配置为准。
