@@ -1,3 +1,7 @@
+# AGENTS.md
+
+## 规则
+
 1.自己管理git,不要总剩没管理的文件.
 2.减少与功能无关的杂字描述
 3.不要让当前功能代码与旧的重叠堆积,保持解耦
@@ -8,3 +12,40 @@
 8.开发ui类遇到涉及一些功能统一用空函数占位不实现
 9.第三方skills仅可使用项目根目录下的skills/
 10.默认每次改完构建debug程序,使用 cargo build 相关.并清理旧产物废物
+
+## 项目
+
+SkillsCEO：本地管理 SKILL.md 技能、提示词和项目 AGENTS.md 的桌面程序。Rust 2024，eframe/egui 0.33。
+
+## 命令
+
+| 用途 | 命令 |
+| --- | --- |
+| 构建 | `cargo build` |
+| 运行 | `cargo run` |
+| 检查 | `cargo clippy --all-targets` |
+| Windows 架构 | `cargo win64` / `cargo win32` / `cargo winarm64` |
+| 界面截图 | `cargo run --features ui-preview -- --capture-ui` |
+
+Debug 数据目录为项目根 `.skillceo/`，Release 为用户主目录 `.skillceo/`。日志在数据目录 `logs/`。
+
+## 分层
+
+| 目录 | 职责 | 约束 |
+| --- | --- | --- |
+| `src/domain/` | 数据模型、翻译词条、持久化结构 | 不依赖 egui 和文件系统 |
+| `src/infrastructure/` | 扫描、复制、链接、删除、迁移、存储 | 不依赖 egui；只返回结果和错误 |
+| `src/app/` | 应用状态、业务流程、后台任务调度 | 不绘制界面 |
+| `src/ui/` | 页面和组件 | 只读状态并调用 `app` 方法，不直接操作文件 |
+
+## 并发约定
+
+- 后台任务统一用 `app/worker.rs` 的 `run`，传入拥有所有权的快照，通过通道返回结果，每帧 `try_recv`。
+- 不在线程间共享可变状态，不引入锁。
+- 同一时间只允许一个写文件任务：扫描、`file_operation`、导入复制三者互斥。新增写操作入口须同时检查 `is_scanning()` 和 `is_file_operation_running()`。
+- 删除和移除前必须在后台线程内重新核对路径类型与内容哈希，不信任界面快照。
+- 用户文件写入使用临时文件加原子替换。
+
+## 文档
+
+功能说明在 `docs/`，入口为 `docs/README.md`。改变行为时同步更新对应文档。
