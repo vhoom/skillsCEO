@@ -134,24 +134,8 @@ impl<'a> MemberList<'a> {
         action
     }
 
-    /// 显示首个用户标签和其余标签的数量。`ui` 为摘要行，`id` 为技能标识。
+    /// 按可用宽度显示用户标签。`ui` 为摘要行，`id` 为技能标识。
     fn tag_badges(&self, ui: &mut egui::Ui, id: &str) {
-        let mut names = self
-            .tags
-            .iter()
-            .filter(|tag| tag.skill_ids.iter().any(|member| member == id))
-            .map(|tag| tag.name.as_str());
-        if let Some(first) = names.next() {
-            let width = (ui.available_width() * 0.3).min(160.0);
-            ui.scope(|ui| {
-                ui.set_max_width(width);
-                widgets::skill_badge(ui, first, widgets::SkillBadge::UserTag);
-            });
-            let rest: Vec<_> = names.collect();
-            if !rest.is_empty() {
-                ui.weak(format!("+{}", rest.len()))
-                    .on_hover_text(rest.join("\n"));
-            }
-        }
+        widgets::collection_badges(ui, &[], self.tags, id);
     }
 }

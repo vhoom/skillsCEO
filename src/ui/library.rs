@@ -456,16 +456,12 @@ fn skill_heading(app: &mut SkillsCeoApp, ui: &mut egui::Ui, skill: &Skill) -> f3
             skill.source.label(app.preferences.locale),
             widgets::SkillBadge::Source,
         );
-        // 标签较多时展示首个，其余在详情里查看，保持卡片高度一致。
-        widgets::group_badges(ui, &app.preferences.groups, &skill.hash);
-        if let Some(tag) = app
-            .preferences
-            .tags
-            .iter()
-            .find(|tag| tag.skill_ids.contains(&skill.hash))
-        {
-            widgets::skill_badge(ui, &tag.name, widgets::SkillBadge::UserTag);
-        }
+        widgets::collection_badges(
+            ui,
+            &app.preferences.groups,
+            &app.preferences.tags,
+            &skill.hash,
+        );
         title.rect.left()
     })
     .inner
