@@ -112,7 +112,7 @@ fn history(app: &mut SkillsCeoApp, ui: &mut egui::Ui) {
             .map(|package| package.skills.len())
             .sum();
         ui.horizontal(|ui| {
-            let enabled = count > 0 && !app.is_scanning() && !app.is_file_operation_running();
+            let enabled = count > 0 && !app.is_busy();
             let label = app
                 .text(Text::ImportConfirmCount)
                 .replace("{count}", &count.to_string());

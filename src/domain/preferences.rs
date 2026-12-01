@@ -19,23 +19,6 @@ pub enum ThemeMode {
 }
 
 impl Preferences {
-    /// 收集需要转换为内容哈希的已有路径关联。
-    pub fn stored_skill_ids(&self) -> Vec<String> {
-        self.favorites
-            .iter()
-            .chain(
-                self.groups
-                    .iter()
-                    .chain(&self.tags)
-                    .flat_map(|collection| &collection.skill_ids),
-            )
-            .filter(|id| std::path::Path::new(id).is_absolute())
-            .cloned()
-            .collect::<HashSet<_>>()
-            .into_iter()
-            .collect()
-    }
-
     /// 更新技能路径关联。`relocations` 为旧标识到新标识的映射，返回是否发生变更。
     pub fn remap_skill_ids(&mut self, relocations: &HashMap<String, String>) -> bool {
         let mut changed = false;
@@ -59,6 +42,15 @@ impl Preferences {
             changed |= previous != ids.len();
         }
         changed
+    }
+
+    /// 判断是否有纳入自动管理的目录，首项仓库除外。
+    pub fn has_auto_managed(&self) -> bool {
+        self.skill_directories
+            .iter()
+            .skip(1)
+            .chain(&self.agent_directories)
+            .any(|entry| entry.move_to_center)
     }
 
     /// 读取目录列表。`role` 为目录用途。

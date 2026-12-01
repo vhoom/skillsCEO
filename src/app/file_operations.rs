@@ -15,6 +15,7 @@ use std::{
 };
 
 mod agents;
+pub use agents::AgentRequest;
 mod junctions;
 mod skills;
 
@@ -25,18 +26,19 @@ pub(super) struct FileOperation {
 }
 
 /// 文件操作完成后的结果。
-enum Outcome {
+pub(super) enum Outcome {
     AgentToggle(agents::AgentReport),
     Installation(InstallTarget, Vec<InstallResult>),
     Removal(Result<(), RemovalError>),
     ProjectRemoval(PathBuf, Result<(), RemovalError>),
     Junctions(JunctionReport),
     SkillRemovals(Vec<(PathBuf, Result<(), RemovalError>)>),
+    Release(crate::infrastructure::management::ReleaseReport),
 }
 
 /// 添加结果所属的 agent 或项目。
-enum InstallTarget {
-    Project(usize),
+pub(super) enum InstallTarget {
+    Project(PathBuf),
     Folder(PathBuf),
 }
 
@@ -55,7 +57,7 @@ impl SkillsCeoApp {
     }
 
     /// 在后台执行单项操作。 `progress` 为进度词条，`context` 为界面上下文，`operation` 为文件操作。
-    fn start_operation(
+    pub(super) fn start_operation(
         &mut self,
         progress: Text,
         context: &egui::Context,
@@ -65,6 +67,7 @@ impl SkillsCeoApp {
             match progress {
                 Text::DeletingSkill => "skill-removal",
                 Text::ToggleAgentSkills => "agent-toggle",
+                Text::ReleasingSkills => "skill-release",
                 _ => "skill-install",
             },
             context,
@@ -86,7 +89,7 @@ impl SkillsCeoApp {
         };
         let root = project.root.clone();
         self.install_documents(
-            InstallTarget::Project(index),
+            InstallTarget::Project(root.clone()),
             documents,
             context,
             move |document| copy_skill(document, &root),
@@ -125,7 +128,7 @@ impl SkillsCeoApp {
         context: &egui::Context,
         install: impl Fn(&Path) -> Result<InstallOutcome, InstallError> + Send + 'static,
     ) {
-        if documents.is_empty() || self.file_operation.is_some() || self.is_scanning() {
+        if documents.is_empty() || self.is_busy() {
             return;
         }
         self.start_operation(Text::AddingSkill, context, move || {
@@ -142,7 +145,7 @@ impl SkillsCeoApp {
 
     /// 打开所选位置的删除确认。 `document` 为索引路径，`hash` 为重复文档的内容标识。
     pub fn confirm_removal(&mut self, document: &Path, hash: &str) {
-        if self.is_scanning() || self.file_operation.is_some() {
+        if self.is_busy() {
             return;
         }
         match Removal::prepare(document, hash, &self.managed_directories) {
@@ -154,7 +157,7 @@ impl SkillsCeoApp {
     /// 删除经过确认的位置。 `removal` 为确认的范围，`context` 为界面上下文。
     pub fn remove_location(&mut self, removal: Removal, context: &egui::Context) {
         self.dialog = None;
-        if self.is_scanning() || self.file_operation.is_some() {
+        if self.is_busy() {
             return;
         }
         let Some(record) = self
@@ -180,7 +183,7 @@ impl SkillsCeoApp {
 
     /// 后台移除确认的项目技能。`removal` 为删除快照，`context` 为窗口上下文。
     pub fn remove_project_skill(&mut self, removal: ProjectRemoval, context: &egui::Context) {
-        if self.is_scanning() || self.is_file_operation_running() {
+        if self.is_busy() {
             return;
         }
         let mut peers = std::collections::BTreeSet::new();
@@ -243,14 +246,23 @@ impl SkillsCeoApp {
                     Ok(()) => self.notify(self.text(Text::LocationDeleted).into(), false),
                     Err(error) => self.removal_error(error),
                 }
-                if let Some(selection) = &self.selected_project
-                    && self.preferences.projects[selection.index].root == root
-                {
-                    self.select_project(selection.index, context);
-                }
+                self.reload_project(&root, context);
                 self.refresh(context);
             }
             Outcome::Junctions(report) => self.finish_junction_removals(report, context),
+            Outcome::Release(report) => {
+                let mut message = self
+                    .text(Text::ReleaseResult)
+                    .replace("{released}", &report.released.to_string())
+                    .replace("{linked}", &report.linked.to_string())
+                    .replace("{failed}", &report.failed.to_string());
+                for warning in &report.warnings {
+                    message.push('\n');
+                    message.push_str(warning);
+                }
+                self.notify(message, !report.warnings.is_empty());
+                self.refresh(context);
+            }
             Outcome::SkillRemovals(results) => self.finish_skill_removals(results, context),
             Outcome::Removal(result) => {
                 match result {
@@ -264,15 +276,16 @@ impl SkillsCeoApp {
             Outcome::Installation(target, results) => {
                 let name = match target {
                     InstallTarget::Folder(root) => root.display().to_string(),
-                    InstallTarget::Project(index) => {
-                        if self
-                            .selected_project
-                            .as_ref()
-                            .is_some_and(|project| project.index == index)
-                        {
-                            self.select_project(index, context);
-                        }
-                        self.preferences.projects[index].name.clone()
+                    InstallTarget::Project(root) => {
+                        self.reload_project(&root, context);
+                        self.preferences
+                            .projects
+                            .iter()
+                            .find(|project| project.root == root)
+                            .map_or_else(
+                                || root.display().to_string(),
+                                |project| project.name.clone(),
+                            )
                     }
                 };
                 self.finish_installations(&name, &results, context);

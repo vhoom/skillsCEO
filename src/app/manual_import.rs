@@ -42,7 +42,7 @@ impl SkillsCeoApp {
         metadata: &ManualSkillMetadata,
         context: &egui::Context,
     ) -> Result<(), String> {
-        if self.is_scanning() || self.is_file_operation_running() {
+        if self.is_busy() {
             return Err(self.text(Text::Loading).into());
         }
         paths::data_directory()

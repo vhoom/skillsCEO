@@ -6,9 +6,11 @@ use crate::{
         skill_index::SkillIndex,
     },
     infrastructure::{
+        filesystem_watch::FilesystemWatch,
         installation::AgentDestinations,
         management::{
-            ManagedDirectory, ManagedScan, ManagedSkillRepository, MoveRequest, MoveSources,
+            Collected, ManagedDirectory, ManagedScan, ManagedSkillRepository, MoveRequest,
+            MoveSources,
         },
         paths,
         preferences::PreferencesStore,
@@ -37,9 +39,10 @@ mod projects;
 mod prompts;
 mod selection;
 mod worker;
-pub use agent_install::AgentAddState;
+pub use agent_install::{AgentAction, AgentAddState};
 pub use collections::GroupForm;
 pub use directories::{DirectoryNameForm, DirectoryNameTarget, directory_name_error};
+pub use file_operations::AgentRequest;
 pub use import::ImportStage;
 pub use manual_import::ManualImport;
 pub use projects::{ProjectInstructionsForm, ProjectSelection, ProjectView};
@@ -83,12 +86,16 @@ pub enum Dialog {
     AgentReminder(String),
     PromptName(PromptSaveForm),
     ReadPrompt(usize),
-    RemovePrompt,
+    RemovePrompt(usize),
     DeleteLocation(Removal),
     DeleteSkills(Arc<[Removal]>),
     DeleteProjectSkill(crate::infrastructure::project::ProjectRemoval),
     ProjectInstructions(ProjectInstructionsForm),
     DeleteJunctions(Arc<[JunctionRemoval]>),
+    /// 收纳完成后选择是否为原目录创建目录联接。
+    ReleaseChoice(Arc<[Collected]>),
+    /// 从 Agent 移除会删除唯一副本的确认。
+    ConfirmAgentRemoval(AgentRequest),
     DirectoryName(DirectoryNameForm),
     /// 正在创建或编辑的技能组。
     Group(GroupForm),
@@ -166,10 +173,18 @@ pub struct SkillsCeoApp {
     agent_destinations: AgentDestinations,
     /// 等待其他编辑弹窗关闭的添加结果。
     pending_agent_reminder: Option<String>,
-    /// 当前扫描是否包含技能目录移动。
+    /// 当前扫描是否包含收纳。
     scan_managing: bool,
+    /// 本次收纳后原目录的处理：`None` 询问，`Some` 为是否创建目录联接。
+    collect_link: Option<bool>,
+    /// 等待处理原目录的收纳结果及处理方式，`None` 表示需询问。
+    pending_release: Option<(Arc<[Collected]>, Option<bool>)>,
     /// 最近一次目录检测的完成时间。
     last_scan: Instant,
+    /// 来源、Agent 和仓库目录的监听器；创建失败时为空。
+    filesystem_watch: Option<FilesystemWatch>,
+    /// 最近一次监听到目录变化的时间，扫描开始后清除。
+    watch_changed_at: Option<Instant>,
     /// 后台技能文件操作。
     file_operation: Option<file_operations::FileOperation>,
     /// 待确认的技能导入批次。
@@ -245,7 +260,11 @@ impl SkillsCeoApp {
             agent_destinations: Default::default(),
             pending_agent_reminder: None,
             scan_managing: false,
+            collect_link: None,
+            pending_release: None,
             last_scan: Instant::now(),
+            filesystem_watch: None,
+            watch_changed_at: None,
             file_operation: None,
             import_state: None,
             import_history: Vec::new(),
@@ -258,6 +277,7 @@ impl SkillsCeoApp {
         if let Some(error) = app.load_error.clone() {
             app.notify(error, true);
         }
+        app.start_watch(&creation.egui_ctx);
         app.refresh(&creation.egui_ctx);
         Ok(app)
     }
@@ -277,37 +297,39 @@ impl SkillsCeoApp {
         self.file_operation_status().is_some()
     }
 
+    /// 返回是否有扫描或文件任务占用技能目录。
+    pub fn is_busy(&self) -> bool {
+        self.is_scanning() || self.is_file_operation_running()
+    }
+
     /// `key` 为界面词条，按用户当前语言解析。
     pub fn text(&self, key: Text) -> &'static str {
         self.preferences.locale.text(key)
     }
 
-    /// `context` 用于扫描完成后唤醒 UI；正在扫描时忽略重复刷新。
+    /// 重新扫描技能目录，忙碌时排队；完成后保留仍存在的选择。`context` 用于唤醒界面。
     pub fn refresh(&mut self, context: &egui::Context) {
-        self.selected_paths.clear();
-        if self.file_operation.is_some() || self.is_scanning() {
+        if self.is_busy() {
             self.pending_refresh = true;
             return;
         }
         self.start_scan(None, context);
     }
 
-    /// 启动后台检测。`apply_to` 为要移入仓库的来源根目录，`context` 用于刷新界面。
+    /// 启动后台检测。`apply_to` 为收纳范围，`context` 用于刷新界面。
     fn start_scan(&mut self, apply_to: Option<MoveRequest>, context: &egui::Context) {
-        self.selected_paths.clear();
         let entries = self.preferences.skill_directories.clone();
         let agents = self.preferences.agent_directories.clone();
         let center = self.skills_center.clone();
-        let stored_ids = self.preferences.stored_skill_ids();
         self.scan_managing = apply_to.is_some();
         self.pending_refresh = false;
+        self.watch_changed_at = None;
         let index_store = self.load_error.is_none().then(|| self.index_store.clone());
         #[cfg(feature = "ui-preview")]
         let index_store = index_store.filter(|_| self.preview.is_none());
         self.scan_receiver = Some(worker::run("skill-scan", context, move || {
             let sources = MoveSources::new(&entries, &agents);
-            let mut scan =
-                ManagedSkillRepository.scan(sources, &center, apply_to.as_ref(), &stored_ids);
+            let mut scan = ManagedSkillRepository.scan(sources, &center, apply_to.as_ref());
             if let Some(store) = index_store
                 && let Err(error) = store.save(&scan.catalog.index)
             {
@@ -391,31 +413,64 @@ impl SkillsCeoApp {
         self.selected_paths.clear();
     }
 
+    /// 判断弹窗是否含未保存的输入。`dialog` 为当前弹窗。
+    fn dialog_dirty(&self, dialog: &Dialog) -> bool {
+        match dialog {
+            Dialog::ProjectInstructions(form) => form.dirty(),
+            Dialog::Group(form) => form.index.map_or(
+                !form.name.trim().is_empty() || !form.description.trim().is_empty(),
+                |index| {
+                    self.preferences.groups.get(index).is_none_or(|group| {
+                        group.name != form.name.trim()
+                            || group.description != form.description.trim()
+                    })
+                },
+            ),
+            Dialog::DirectoryName(form) => match &form.target {
+                DirectoryNameTarget::Add(_) => !form.name.trim().is_empty(),
+                DirectoryNameTarget::Rename(path) => self
+                    .preferences
+                    .directories(form.role)
+                    .iter()
+                    .find(|entry| &entry.path == path)
+                    .is_none_or(|entry| entry.name != form.name.trim()),
+            },
+            Dialog::NewProjectFolder { name, .. } => !name.trim().is_empty(),
+            _ => false,
+        }
+    }
+
+    /// 提示收纳结果并排队原目录处理选择。`collected` 为已复制并核对的技能，`warnings` 为未收纳的原因。
+    fn finish_collect(&mut self, collected: Vec<Collected>, warnings: Vec<String>) {
+        let ask = self.collect_link.is_none();
+        if !warnings.is_empty() || (!collected.is_empty() && ask) {
+            let mut message = format!("{} · {}", self.text(Text::SkillsCollected), collected.len());
+            for warning in &warnings {
+                message.push('\n');
+                message.push_str(warning);
+            }
+            self.notify(message, !warnings.is_empty());
+        } else if collected.is_empty() && ask {
+            self.notify(self.text(Text::NothingToCollect).into(), false);
+        }
+        if !collected.is_empty() {
+            self.pending_release = Some((collected.into(), self.collect_link));
+        }
+    }
+
     /// 接收后台扫描快照，通道异常也会解除加载状态。
     fn poll_scan(&mut self) {
         let Some(receiver) = &self.scan_receiver else {
             return;
         };
         match receiver.try_recv() {
-            Ok((mut result, destinations)) => {
+            Ok((result, destinations)) => {
                 self.agent_destinations = destinations;
                 self.last_scan = Instant::now();
-                for dir in result
-                    .directories
-                    .iter_mut()
-                    .filter(|dir| dir.entry.move_to_center)
-                {
-                    if let Some(previous) = self
-                        .managed_directories
-                        .iter()
-                        .find(|prior| prior.root == dir.root)
-                    {
-                        dir.changes.mark_updates(&previous.changes);
-                    }
-                }
                 self.managed_directories = result.directories;
+                self.sync_watch();
                 self.skill_index = result.catalog.index;
-                let mut hashes: std::collections::HashMap<_, _> = result
+                let hashes: std::collections::HashMap<_, _> = result
                     .catalog
                     .skills
                     .iter()
@@ -436,27 +491,12 @@ impl SkillsCeoApp {
                         .any(|entry| &entry.path == path)
                 });
                 self.scan_receiver = None;
-                self.scan_managing = false;
-                if let Some(Dialog::Details(id)) = &mut self.dialog
-                    && let Some(replacement) = result.relocations.get(id)
-                {
-                    *id = replacement.clone();
+                let collecting = std::mem::take(&mut self.scan_managing);
+                if self.preferences.remap_skill_ids(&hashes) {
+                    self.save();
                 }
-                for (old, new) in &result.relocations {
-                    if let Some(hash) = hashes.get(new).cloned() {
-                        hashes.insert(old.clone(), hash);
-                    }
-                }
-                let remapped = self.preferences.remap_skill_ids(&hashes);
-                let saved = !remapped || self.save();
-                if saved && (result.moved > 0 || result.move_warning.is_some()) {
-                    let mut message =
-                        format!("{} · {}", self.text(Text::SkillsMoved), result.moved);
-                    if let Some(warning) = &result.move_warning {
-                        message.push('\n');
-                        message.push_str(warning);
-                    }
-                    self.notify(message, result.move_warning.is_some());
+                if collecting {
+                    self.finish_collect(result.collected, result.warnings);
                 }
             }
             Err(mpsc::TryRecvError::Disconnected) => {
@@ -474,6 +514,7 @@ impl SkillsCeoApp {
 impl eframe::App for SkillsCeoApp {
     /// 更新界面。`context` 为绘图上下文，`frame` 为原生窗口。
     fn update(&mut self, context: &egui::Context, frame: &mut eframe::Frame) {
+        self.poll_filesystem_watch(context);
         self.poll_scan();
         self.poll_file_operation(context);
         self.poll_import(context);
@@ -485,12 +526,14 @@ impl eframe::App for SkillsCeoApp {
         });
         self.queue_import_paths(dropped_paths);
         self.start_queued_import(context);
+        self.show_pending_release(context);
         if self.dialog.is_none() {
             self.dialog = self
                 .pending_agent_reminder
                 .take()
                 .map(Dialog::AgentReminder);
         }
+        self.scheduled_scan(context);
         if let Some(project) = &mut self.selected_project {
             project.poll();
         }
@@ -500,10 +543,16 @@ impl eframe::App for SkillsCeoApp {
             context.send_viewport_cmd(egui::ViewportCommand::CancelClose);
             self.notify(self.text(status).into(), false);
         } else if context.input(|input| input.viewport().close_requested())
-            && matches!(&self.dialog, Some(Dialog::ProjectInstructions(form)) if form.dirty())
+            && self
+                .dialog
+                .as_ref()
+                .is_some_and(|dialog| self.dialog_dirty(dialog))
         {
             context.send_viewport_cmd(egui::ViewportCommand::CancelClose);
-            self.page = Page::Projects;
+            if matches!(self.dialog, Some(Dialog::ProjectInstructions(_))) {
+                self.page = Page::Projects;
+            }
+            self.notify(self.text(Text::UnsavedDraft).into(), false);
         } else if context.input(|input| input.viewport().close_requested())
             && (self.prompts.dirty() || matches!(self.dialog, Some(Dialog::PromptName(_))))
         {
@@ -518,7 +567,7 @@ impl eframe::App for SkillsCeoApp {
         if !self.window_centered {
             self.window_centered = ui::window::center(context);
         }
-        if self.pending_refresh && !self.is_scanning() && self.file_operation.is_none() {
+        if self.pending_refresh && !self.is_busy() {
             self.pending_refresh = false;
             self.refresh(context);
         }

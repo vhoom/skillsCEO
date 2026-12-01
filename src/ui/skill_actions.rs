@@ -4,7 +4,7 @@ use super::{
     widgets,
 };
 use crate::{
-    app::{CollectionKind, Dialog, SkillsCeoApp},
+    app::{AgentAction, CollectionKind, Dialog, SkillsCeoApp},
     domain::{catalog::Skill, locale::Text},
 };
 use eframe::egui;
@@ -176,7 +176,13 @@ impl ActionLayout {
             }
         }
         if let Some((agent, state)) = selected {
-            app.add_skill_documents(vec![skill.path.clone()], &agent, state, ui.ctx());
+            app.add_skill_documents(
+                vec![skill.path.clone()],
+                &agent,
+                state,
+                AgentAction::Toggle,
+                ui.ctx(),
+            );
         }
     }
 }

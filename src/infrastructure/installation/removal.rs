@@ -23,6 +23,11 @@ pub struct AgentInstallation {
 }
 
 impl AgentInstallation {
+    /// 判断移除入口是否会删除技能原件而非 Agent 副本或链接。
+    pub fn removes_original(&self) -> bool {
+        self.expected == EntryState::Original
+    }
+
     /// 复查实际安装方式及内容后移除入口。`agent` 为目标配置，`peers` 为同摘要的已知文档。
     pub fn remove(&self, agent: &DirectoryEntry, peers: &[PathBuf]) -> Result<(), RemovalError> {
         let configured = Path::new(&agent.path);

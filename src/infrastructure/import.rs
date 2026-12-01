@@ -132,11 +132,50 @@ fn scan_package(root: &Path, name: String, archive: Option<TempDir>) -> Prepared
     }
 }
 
-/// 解压 ZIP 内容。`path` 为压缩包，`destination` 为隔离的临时目录。
+/// 单个压缩包允许的条目数。
+const ARCHIVE_ENTRY_LIMIT: usize = 10_000;
+/// 单个压缩包允许解压的总字节数。
+const ARCHIVE_SIZE_LIMIT: u64 = 1 << 30;
+
+/// 解压 ZIP 内容，拒绝链接、越界路径和超限内容。`path` 为压缩包，`destination` 为隔离的临时目录。
 fn extract_archive(path: &Path, destination: &Path) -> io::Result<()> {
-    let file = fs::File::open(path)?;
-    let mut archive = zip::ZipArchive::new(file).map_err(io::Error::other)?;
-    archive.extract(destination).map_err(io::Error::other)
+    let mut archive = zip::ZipArchive::new(fs::File::open(path)?).map_err(io::Error::other)?;
+    if archive.len() > ARCHIVE_ENTRY_LIMIT {
+        return Err(io::Error::other(format!(
+            "Archive has more than {ARCHIVE_ENTRY_LIMIT} entries"
+        )));
+    }
+    let mut remaining = ARCHIVE_SIZE_LIMIT;
+    for index in 0..archive.len() {
+        let mut entry = archive.by_index(index).map_err(io::Error::other)?;
+        if entry.is_symlink() {
+            return Err(io::Error::other(format!(
+                "Archive links are not supported: {}",
+                entry.name()
+            )));
+        }
+        let relative = entry
+            .enclosed_name()
+            .ok_or_else(|| io::Error::other(format!("Unsafe archive path: {}", entry.name())))?;
+        let target = destination.join(relative);
+        if entry.is_dir() {
+            fs::create_dir_all(&target)?;
+            continue;
+        }
+        if let Some(parent) = target.parent() {
+            fs::create_dir_all(parent)?;
+        }
+        let mut output = fs::File::create(&target)?;
+        let written = io::copy(&mut io::Read::take(&mut entry, remaining + 1), &mut output)?;
+        if written > remaining {
+            return Err(io::Error::other(format!(
+                "Archive expands beyond {} MiB",
+                ARCHIVE_SIZE_LIMIT >> 20
+            )));
+        }
+        remaining -= written;
+    }
+    Ok(())
 }
 
 /// 读取文件夹名或压缩包主文件名。`path` 为来源路径。
@@ -177,5 +216,50 @@ pub fn import_package(package: PreparedPackage, center: &Path) -> PackageResult 
                 skill,
             })
             .collect(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::extract_archive;
+    use std::io::Write;
+    use zip::write::SimpleFileOptions;
+
+    /// 生成测试压缩包。`build` 写入条目。
+    fn archive(build: impl FnOnce(&mut zip::ZipWriter<std::fs::File>)) -> tempfile::NamedTempFile {
+        let file = tempfile::NamedTempFile::new().unwrap();
+        let mut writer = zip::ZipWriter::new(file.reopen().unwrap());
+        build(&mut writer);
+        writer.finish().unwrap();
+        file
+    }
+
+    #[test]
+    fn extracts_regular_entries() {
+        let zip = archive(|w| {
+            w.start_file("demo/SKILL.md", SimpleFileOptions::default())
+                .unwrap();
+            w.write_all(b"---\nname: demo\n---\n").unwrap();
+        });
+        let out = tempfile::tempdir().unwrap();
+        extract_archive(zip.path(), out.path()).unwrap();
+        assert!(out.path().join("demo/SKILL.md").is_file());
+    }
+
+    #[test]
+    fn rejects_links_and_escaping_paths() {
+        let link = archive(|w| {
+            w.add_symlink("demo", "C:/Users", SimpleFileOptions::default())
+                .unwrap();
+        });
+        let escape = archive(|w| {
+            w.start_file("../escape.txt", SimpleFileOptions::default())
+                .unwrap();
+        });
+        let out = tempfile::tempdir().unwrap();
+        assert!(extract_archive(link.path(), out.path()).is_err());
+        assert!(extract_archive(escape.path(), out.path()).is_err());
+        assert!(!out.path().join("demo").exists());
+        assert!(!out.path().parent().unwrap().join("escape.txt").exists());
     }
 }

@@ -36,7 +36,7 @@ impl SkillsCeoApp {
             return;
         };
         self.dialog = Some(Dialog::ProjectInstructions(ProjectInstructionsForm {
-            root: self.preferences.projects[selection.index].root.clone(),
+            root: selection.root.clone(),
             original: body.clone(),
             body: body.trim_start_matches('\u{feff}').into(),
             error: None,
@@ -56,11 +56,7 @@ impl SkillsCeoApp {
                 format!("{} · {error}", self.text(Text::SaveError))
             }
         })?;
-        if let Some(selection) = &self.selected_project
-            && self.preferences.projects[selection.index].root == form.root
-        {
-            self.select_project(selection.index, context);
-        }
+        self.reload_project(&form.root, context);
         self.notify(self.text(Text::Saved).into(), false);
         Ok(())
     }

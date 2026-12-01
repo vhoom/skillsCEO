@@ -1,7 +1,4 @@
-use super::{
-    agents::{AgentOverlap, AgentPaths},
-    changes::DirectoryChanges,
-};
+use super::agents::{AgentOverlap, AgentPaths};
 use crate::{
     domain::{catalog::Skill, directory::DirectoryEntry},
     infrastructure::paths::resolve_directory,
@@ -11,13 +8,12 @@ use std::{
     path::{Path, PathBuf},
 };
 
-/// 来源目录、同一位置的配置别名及本次检测结果。
+/// 来源目录及同一位置的配置别名。
 #[derive(Clone)]
 pub struct ManagedDirectory {
     pub entry: DirectoryEntry,
     pub root: PathBuf,
     pub agent: AgentOverlap,
-    pub changes: DirectoryChanges,
     aliases: Vec<String>,
 }
 
@@ -72,7 +68,6 @@ impl MoveSources {
                 entry: entry.clone(),
                 root,
                 aliases: Vec::new(),
-                changes: DirectoryChanges::default(),
             });
         }
         Self {
@@ -89,13 +84,17 @@ impl MoveSources {
         Ok(())
     }
 
-    /// 取得可完整移动该技能的来源下标。`skill` 为扫描结果，`destination` 为仓库目标。
-    pub(super) fn owner(&self, skill: &Skill, destination: &Path) -> Option<usize> {
+    /// 判断仓库目标是否落在 Agent 目录或其链接范围内。`destination` 为待移入的仓库位置。
+    pub(super) fn blocked_destination(&self, destination: &Path) -> bool {
+        self.agents.overlap(destination) != AgentOverlap::None
+            || self.protected.overlap(destination) != AgentOverlap::None
+    }
+
+    /// 取得可整体收纳该技能的最深来源下标。`skill` 为扫描结果。
+    pub(super) fn owner(&self, skill: &Skill) -> Option<usize> {
         let source = &skill.folder;
         if self.agents.contains_root(source)
-            || self.agents.overlap(destination) != AgentOverlap::None
             || self.protected.overlap(source) != AgentOverlap::None
-            || self.protected.overlap(destination) != AgentOverlap::None
             || self
                 .directories
                 .iter()
@@ -103,12 +102,11 @@ impl MoveSources {
         {
             return None;
         }
-        let (index, owner) = self
-            .directories
+        self.directories
             .iter()
             .enumerate()
             .filter(|(_, dir)| source.starts_with(&dir.root))
-            .max_by_key(|(_, dir)| dir.root.components().count())?;
-        owner.entry.move_to_center.then_some(index)
+            .max_by_key(|(_, dir)| dir.root.components().count())
+            .map(|(index, _)| index)
     }
 }

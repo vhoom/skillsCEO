@@ -16,8 +16,27 @@ pub enum SkillBadge<'a> {
     DirectoryLink(Option<&'a Path>, Locale),
     /// 去重技能的主要来源目录。
     Source,
+    /// 技能所属的组。
+    Group,
     /// 用户设置的标签。
     UserTag,
+}
+
+impl SkillBadge<'_> {
+    /// 选择分类前景与底色。`ui` 提供当前明暗主题和表面颜色。
+    fn colors(&self, ui: &egui::Ui) -> (Color32, Color32) {
+        let palette = Palette::of(ui);
+        let dark = ui.visuals().dark_mode;
+        let color = match (self, dark) {
+            (Self::DirectoryLink(..), _) => palette.accent,
+            (Self::Source, false) => Color32::from_rgb(44, 99, 171),
+            (Self::Source, true) => Color32::from_rgb(143, 188, 247),
+            (Self::Group, false) => Color32::from_rgb(119, 73, 169),
+            (Self::Group, true) => Color32::from_rgb(202, 166, 240),
+            (Self::UserTag, _) => palette.warning,
+        };
+        (color, color.lerp_to_gamma(palette.surface, 0.88))
+    }
 }
 
 /// 显示链接类型。`ui` 为容器，`locale` 为语言，`kind` 为目录类型。
@@ -128,15 +147,7 @@ pub fn badge(ui: &mut egui::Ui, label: &str, accent: bool) {
 
 /// 绘制技能语义标签。`ui` 为容器，`label` 为文字，`kind` 为标签类别。
 pub fn skill_badge(ui: &mut egui::Ui, label: &str, kind: SkillBadge<'_>) {
-    let palette = Palette::of(ui);
-    let color = match kind {
-        SkillBadge::DirectoryLink(..) => palette.accent,
-        SkillBadge::Source | SkillBadge::UserTag => palette.muted,
-    };
-    let fill = match kind {
-        SkillBadge::DirectoryLink(..) => palette.accent_soft,
-        SkillBadge::Source | SkillBadge::UserTag => palette.background,
-    };
+    let (color, fill) = kind.colors(ui);
     let badge = colored_badge(ui, label, color, fill);
     if let SkillBadge::DirectoryLink(Some(target), locale) = kind {
         badge.on_hover_ui(|ui| {
@@ -154,35 +165,91 @@ pub fn skill_badge(ui: &mut egui::Ui, label: &str, kind: SkillBadge<'_>) {
     }
 }
 
-/// 最多显示三个所属组及其余组数量。`ui` 为标题行，`groups` 为技能组，`hash` 为技能内容标识。
-pub fn group_badges(ui: &mut egui::Ui, groups: &[Collection], hash: &str) {
-    let mut memberships = groups
+/// 按可用宽度显示组与用户标签。`ui` 为标题行，`groups`、`tags` 为集合，`hash` 为技能内容标识。
+pub fn collection_badges(
+    ui: &mut egui::Ui,
+    groups: &[Collection],
+    tags: &[Collection],
+    hash: &str,
+) {
+    let memberships: Vec<_> = groups
         .iter()
-        .filter(|group| group.skill_ids.iter().any(|id| id == hash));
-    for group in memberships.by_ref().take(3) {
-        let width = (ui.available_width() * 0.5).min(160.0);
-        ui.scope(|ui| {
-            ui.set_max_width(width);
-            group_badge(ui, group);
-        });
+        .map(|group| (group, SkillBadge::Group))
+        .chain(tags.iter().map(|tag| (tag, SkillBadge::UserTag)))
+        .filter(|(collection, _)| collection.skill_ids.iter().any(|id| id == hash))
+        .collect();
+    if memberships.is_empty() {
+        return;
     }
-    let remaining: Vec<_> = memberships.collect();
-    if !remaining.is_empty() {
-        ui.weak(format!("+{}", remaining.len())).on_hover_ui(|ui| {
-            for group in remaining {
-                ui.label(egui::RichText::new(&group.name).strong());
-                if !group.description.is_empty() {
-                    ui.label(&group.description);
-                }
-            }
+    let spacing = ui.spacing().item_spacing.x;
+    let widths: Vec<_> = memberships
+        .iter()
+        .map(|(collection, _)| badge_width(ui, &collection.name))
+        .collect();
+    let mut visible = memberships.len();
+    let mut used = widths.iter().sum::<f32>() + spacing * visible.saturating_sub(1) as f32;
+    while visible > 0 {
+        let remaining = memberships.len() - visible;
+        let overflow = if remaining > 0 {
+            spacing + badge_width(ui, &format!("+{remaining}"))
+        } else {
+            0.0
+        };
+        if used + overflow <= ui.available_width() {
+            break;
+        }
+        visible -= 1;
+        used -= widths[visible] + if visible > 0 { spacing } else { 0.0 };
+    }
+    for (collection, kind) in &memberships[..visible] {
+        if matches!(kind, SkillBadge::Group) {
+            group_badge(ui, collection);
+        } else {
+            skill_badge(ui, &collection.name, SkillBadge::UserTag);
+        }
+    }
+    if visible < memberships.len() {
+        let palette = Palette::of(ui);
+        colored_badge(
+            ui,
+            &format!("+{}", memberships.len() - visible),
+            palette.muted,
+            palette.background,
+        )
+        .on_hover_ui(|ui| {
+            egui::ScrollArea::vertical()
+                .max_height(300.0)
+                .show(ui, |ui| {
+                    for (collection, kind) in &memberships[visible..] {
+                        let (color, _) = kind.colors(ui);
+                        ui.label(RichText::new(&collection.name).color(color));
+                        if matches!(kind, SkillBadge::Group) && !collection.description.is_empty() {
+                            ui.weak(&collection.description);
+                        }
+                    }
+                });
         });
     }
 }
 
+/// 测量标签外形宽度。`ui` 提供字体，`label` 为标签文字。
+fn badge_width(ui: &egui::Ui, label: &str) -> f32 {
+    egui::WidgetText::from(RichText::new(label).size(11.0))
+        .into_galley(
+            ui,
+            Some(egui::TextWrapMode::Truncate),
+            100.0,
+            egui::TextStyle::Small,
+        )
+        .size()
+        .x
+        + 12.0
+}
+
 /// 绘制带完整组名和说明提示的标签。`ui` 为标题行，`group` 为所属技能组。
 pub fn group_badge(ui: &mut egui::Ui, group: &Collection) {
-    let palette = Palette::of(ui);
-    colored_badge(ui, &group.name, palette.muted, palette.background).on_hover_ui(|ui| {
+    let (color, fill) = SkillBadge::Group.colors(ui);
+    colored_badge(ui, &group.name, color, fill).on_hover_ui(|ui| {
         ui.label(egui::RichText::new(&group.name).strong());
         if !group.description.is_empty() {
             ui.label(&group.description);

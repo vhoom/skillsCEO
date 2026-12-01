@@ -2,6 +2,9 @@
 name: Multi-platform Builds 2
 
 on:
+  push:
+    branches:
+      - main
   workflow_dispatch:
     inputs:
       configuration:
@@ -16,9 +19,12 @@ on:
 permissions:
   contents: read
 
+env:
+  CONFIGURATION: ${{ inputs.configuration || 'Release' }}
+
 jobs:
   build:
-    name: build (${{ matrix.target }})
+    name: build (${{ matrix.platform }})
     timeout-minutes: 60
 
     strategy:
@@ -30,16 +36,19 @@ jobs:
 
           - os: windows-2022
             target: x86_64-pc-windows-msvc
+            platform: windows-x64
             msvc: x64
             bin: skillsceo.exe
 
           - os: windows-2022
             target: i686-pc-windows-msvc
+            platform: windows-x86
             msvc: amd64_x86
             bin: skillsceo.exe
 
           - os: windows-2022
             target: aarch64-pc-windows-msvc
+            platform: windows-arm64
             msvc: amd64_arm64
             bin: skillsceo.exe
 
@@ -47,10 +56,12 @@ jobs:
 
           - os: ubuntu-22.04
             target: x86_64-unknown-linux-gnu
+            platform: linux-x64
             bin: skillsceo
 
           - os: ubuntu-22.04
             target: aarch64-unknown-linux-gnu
+            platform: linux-arm64
             bin: skillsceo
 
     runs-on: ${{ matrix.os }}
@@ -102,7 +113,7 @@ jobs:
         shell: pwsh
         env:
           BUILD_TARGET: ${{ matrix.target }}
-          BUILD_CONFIGURATION: ${{ inputs.configuration }}
+          BUILD_CONFIGURATION: ${{ env.CONFIGURATION }}
         run: |
           if ($env:BUILD_CONFIGURATION -eq 'Release') {
             cargo build --release --target $env:BUILD_TARGET
@@ -116,7 +127,7 @@ jobs:
         shell: bash
         env:
           BUILD_TARGET: ${{ matrix.target }}
-          BUILD_CONFIGURATION: ${{ inputs.configuration }}
+          BUILD_CONFIGURATION: ${{ env.CONFIGURATION }}
         run: |
           if [ "$BUILD_CONFIGURATION" = "Release" ]; then
             cargo build --release --target "$BUILD_TARGET"
@@ -128,8 +139,8 @@ jobs:
       - name: Upload binary
         uses: actions/upload-artifact@v6
         with:
-          name: skillsceo-${{ matrix.target }}-${{ inputs.configuration }}
-          path: target/${{ matrix.target }}/${{ inputs.configuration == 'Release' && 'release' || 'debug' }}/${{ matrix.bin }}
+          name: SkillsCEO-${{ matrix.platform }}${{ env.CONFIGURATION == 'Debug' && '-debug' || '' }}
+          path: target/${{ matrix.target }}/${{ env.CONFIGURATION == 'Release' && 'release' || 'debug' }}/${{ matrix.bin }}
           if-no-files-found: error
           compression-level: 6
           overwrite: true

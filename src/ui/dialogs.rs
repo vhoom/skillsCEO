@@ -24,7 +24,9 @@ pub fn render(app: &mut SkillsCeoApp, context: &egui::Context) {
             | Dialog::DeleteSkills(_)
             | Dialog::DeleteProjectSkill(_)
             | Dialog::DeleteJunctions(_)
-            | Dialog::RemovePrompt => 580.0,
+            | Dialog::ConfirmAgentRemoval(_)
+            | Dialog::ReleaseChoice(_)
+            | Dialog::RemovePrompt(_) => 580.0,
             _ => 780.0,
         };
         let can_close = !matches!(&dialog, Dialog::ProjectInstructions(form) if form.dirty());
@@ -83,13 +85,11 @@ pub fn render(app: &mut SkillsCeoApp, context: &egui::Context) {
                             }
                         });
                     }
-                    Dialog::RemovePrompt => {
+                    Dialog::RemovePrompt(index) => {
                         ui.heading(app.text(Text::DeletePromptFile));
-                        if let Some(file) = app.prompts.original() {
-                            ui.label(file.path.display().to_string());
-                        }
+                        ui.label(app.prompts.files[index].path.display().to_string());
                         if confirm_delete(app, ui) {
-                            app.remove_prompt(context);
+                            app.remove_prompt(index, context);
                             app.dialog = None;
                         }
                     }
@@ -185,6 +185,31 @@ pub fn render(app: &mut SkillsCeoApp, context: &egui::Context) {
                         if confirm_delete(app, ui) {
                             app.remove_junctions(entries, context);
                         }
+                    }
+                    Dialog::ConfirmAgentRemoval(request) => {
+                        ui.heading(app.text(Text::SoleCopyTitle));
+                        ui.label(
+                            app.text(Text::SoleCopyBody)
+                                .replace("{agent}", &request.agent.name),
+                        );
+                        egui::ScrollArea::vertical()
+                            .max_height(context.content_rect().height() * 0.5)
+                            .show(ui, |ui| {
+                                for folder in &request.sole_copies {
+                                    ui.add(
+                                        egui::Label::new(
+                                            RichText::new(folder.to_string_lossy()).monospace(),
+                                        )
+                                        .wrap(),
+                                    );
+                                }
+                            });
+                        if confirm_delete(app, ui) {
+                            app.confirm_agent_request(request, context);
+                        }
+                    }
+                    Dialog::ReleaseChoice(items) => {
+                        super::managed_sources::release_dialog(app, ui, items)
                     }
                     Dialog::Group(form) => super::groups::group_form(app, ui, form),
                     Dialog::NewProjectFolder {

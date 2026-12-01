@@ -14,12 +14,23 @@ pub enum AgentAddState {
     Restricted(Text),
 }
 
+/// Agent 按钮提交的操作。
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum AgentAction {
+    /// 单个按钮：未添加则添加，已添加则移除。
+    Toggle,
+    /// 只添加尚未添加的技能。
+    Add,
+    /// 只移除已添加的技能。
+    Remove,
+}
+
 impl AgentAddState {
     /// 返回需要在按钮旁解释的状态。
     pub fn reason(self) -> Option<Text> {
         match self {
             Self::Ready => None,
-            Self::Mixed => Some(Text::ToggleAgentSkills),
+            Self::Mixed => Some(Text::AgentMixed),
             Self::Added => Some(Text::SkillAlreadyAdded),
             Self::Occupied => Some(Text::DestinationExists),
             Self::CheckTarget => Some(Text::CheckAgentTarget),

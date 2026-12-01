@@ -32,7 +32,7 @@ pub struct PreviewCapture {
 }
 
 /// 固定画面列表覆盖两种语言、昼夜主题、最小窗口和技能详情。
-const SCENES: [&str; 33] = [
+const SCENES: [&str; 34] = [
     "01-tag-manager-light-zh",
     "02-library-dark-en",
     "03-settings-light-zh",
@@ -66,6 +66,7 @@ const SCENES: [&str; 33] = [
     "31-import-dark-en",
     "32-prompts-light-zh",
     "33-about-light-zh",
+    "34-prompt-editor-zh",
 ];
 
 impl PreviewCapture {
@@ -134,7 +135,7 @@ impl PreviewCapture {
         theme::set_mode(context, app.preferences.theme);
         app.page = if self.scene == 32 {
             Page::Settings
-        } else if self.scene == 31 {
+        } else if matches!(self.scene, 31 | 33) {
             Page::Prompts
         } else if matches!(self.scene, 29 | 30) {
             Page::Import
@@ -161,8 +162,13 @@ impl PreviewCapture {
             _ => SettingsPage::General,
         };
         if self.settled_frames == 0 {
-            if self.scene == 31 {
+            if matches!(self.scene, 31 | 33) {
                 app.open_prompts();
+            }
+            if self.scene == 33
+                && let Some(&index) = app.prompts.order.first()
+            {
+                app.navigate_prompt(crate::app::PromptRoute::Edit(index), context);
             }
             app.tag_manager_open = self.scene == 0;
             app.tag_name_input.clear();

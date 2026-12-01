@@ -49,7 +49,7 @@ pub(super) fn render(app: &mut SkillsCeoApp, ui: &mut egui::Ui, hashes: &[String
         return;
     }
     let locale = app.preferences.locale;
-    let can_delete = !app.is_scanning() && !app.is_file_operation_running();
+    let can_delete = !app.is_busy();
     let mut selected = None;
     egui::ScrollArea::vertical()
         .id_salt(("duplicate_skills", opened_at))

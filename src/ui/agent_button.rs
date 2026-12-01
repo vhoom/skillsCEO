@@ -60,7 +60,7 @@ pub(super) fn show(
     let hovered = response.hovered() || response.is_pointer_button_down_on();
     let checked = matches!(state, AgentAddState::Added);
     let (text_color, cursor) = match state {
-        AgentAddState::Ready | AgentAddState::Mixed => {
+        AgentAddState::Ready => {
             if hovered {
                 ui.painter()
                     .rect_filled(rect, metrics::RADIUS, colors.hover_fill);

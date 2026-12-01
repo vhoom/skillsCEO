@@ -1,10 +1,8 @@
 use crate::domain::skill_index::SkillIndex;
 use std::{
-    fs,
-    io::{self, Write},
+    fs, io,
     path::{Path, PathBuf},
 };
-use tempfile::NamedTempFile;
 
 /// 持久化按内容哈希索引的扫描快照。
 #[derive(Clone)]
@@ -31,15 +29,6 @@ impl SkillIndexStore {
         if fs::read(&self.0).is_ok_and(|previous| previous == bytes) {
             return Ok(());
         }
-        let directory = self
-            .0
-            .parent()
-            .ok_or_else(|| io::Error::other("Invalid skill index path"))?;
-        fs::create_dir_all(directory)?;
-        let mut file = NamedTempFile::new_in(directory)?;
-        file.write_all(&bytes)?;
-        file.as_file().sync_all()?;
-        file.persist(&self.0)?;
-        Ok(())
+        super::atomic::write(&self.0, &bytes)
     }
 }

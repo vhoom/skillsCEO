@@ -1,116 +1,86 @@
-use super::MoveSources;
-use crate::domain::catalog::ScanResult;
+use super::{ManagedDirectory, MoveSources};
+use crate::{
+    domain::{
+        catalog::{ScanResult, Skill},
+        directory::DirectoryKind,
+    },
+    infrastructure::installation::same_contents,
+};
 use std::{
     collections::HashMap,
     fs, io,
     path::{Path, PathBuf},
 };
 
-/// 一次扫描中待处理的技能目录和文档内容标识。
-#[derive(Clone)]
-pub struct SkillChange {
+/// 待收纳的技能目录及其仓库位置。
+pub(super) struct SkillChange {
+    /// 来源中的真实技能目录。
     pub folder: PathBuf,
-    hash: String,
-    pub updated: bool,
-}
-
-/// 一个受管目录等待移入的技能、仓库同名项和读取错误。
-#[derive(Clone, Default)]
-pub struct DirectoryChanges {
-    pub pending: Vec<SkillChange>,
-    pub conflicts: Vec<SkillChange>,
-    pub errors: Vec<String>,
-}
-
-impl DirectoryChanges {
-    /// 标识同一目录中文档有更新的技能。`previous` 为上次检测结果。
-    pub fn mark_updates(&mut self, previous: &Self) {
-        let known: HashMap<_, _> = previous
-            .pending
-            .iter()
-            .chain(&previous.conflicts)
-            .map(|item| (&item.folder, item))
-            .collect();
-        for item in self.pending.iter_mut().chain(&mut self.conflicts) {
-            item.updated = known
-                .get(&item.folder)
-                .is_some_and(|prior| prior.updated || prior.hash != item.hash);
-        }
-    }
+    /// 仓库中的新位置或已有的一致副本。
+    pub target: PathBuf,
 }
 
 impl MoveSources {
-    /// 检测已管理目录并记录读取错误。`catalog` 为扫描结果，`real_center` 为仓库路径的解析结果。
-    pub(super) fn detect(&mut self, catalog: &mut ScanResult, real_center: &io::Result<PathBuf>) {
-        if !self.directories.iter().any(|dir| dir.entry.move_to_center) {
-            return;
+    /// 列出范围内较仓库新增和重复的技能。`catalog` 为扫描结果，`center` 为仓库真实路径，`include` 判断技能及其所属目录是否在范围内，`warnings` 收集无法判定的原因。
+    pub(super) fn detect(
+        &mut self,
+        catalog: &ScanResult,
+        center: &Path,
+        include: impl Fn(&Skill, &ManagedDirectory) -> bool,
+        warnings: &mut Vec<String>,
+    ) -> Vec<SkillChange> {
+        if let Err(error) = self.protect_agent_links() {
+            warnings.push(error.to_string());
+            return Vec::new();
         }
-        let ready = match real_center {
-            Ok(center) => self
-                .protect_agent_links()
-                .map(|()| center)
-                .map_err(|error| error.to_string()),
-            Err(error) => Err(error.to_string()),
-        };
-        match ready {
-            Ok(center) => self.inspect(catalog, center),
-            Err(message) => {
-                for dir in self
-                    .directories
-                    .iter_mut()
-                    .filter(|dir| dir.entry.move_to_center)
-                {
-                    dir.changes = DirectoryChanges::default();
-                    dir.changes.errors.push(message.clone());
-                }
-                catalog.warnings.push(message);
-            }
+        let mut repository: HashMap<&str, Vec<&Path>> = HashMap::new();
+        for skill in catalog
+            .skills
+            .iter()
+            .filter(|skill| skill.folder.starts_with(center) && skill.folder != center)
+        {
+            repository
+                .entry(skill.hash.as_str())
+                .or_default()
+                .push(&skill.folder);
         }
-    }
-
-    /// 按所属目录统计可移动项与冲突。`catalog` 为当前扫描，`center` 为仓库真实路径。
-    fn inspect(&mut self, catalog: &ScanResult, center: &Path) {
-        for dir in &mut self.directories {
-            dir.changes = DirectoryChanges::default();
-            if dir.entry.move_to_center {
-                dir.changes.errors.extend(
-                    catalog
-                        .warnings
-                        .iter()
-                        .filter(|warning| {
-                            warning.split_once(": ").is_some_and(|(path, _)| {
-                                Path::new(path).starts_with(&dir.entry.path)
-                            })
-                        })
-                        .cloned(),
-                );
-            }
-        }
+        let mut changes = Vec::new();
         for skill in &catalog.skills {
             let folder = &skill.folder;
-            if folder.starts_with(center) {
+            if folder.starts_with(center) || skill.directory_kind != DirectoryKind::Normal {
                 continue;
             }
             let Some(name) = folder.file_name() else {
                 continue;
             };
-            let destination = center.join(name);
-            let Some(owner) = self.owner(skill, &destination) else {
+            if !self
+                .owner(skill)
+                .is_some_and(|owner| include(skill, &self.directories[owner]))
+            {
                 continue;
+            }
+            let destination = center.join(name);
+            let copy = |target: &Path| same_contents(folder, target).unwrap_or(false);
+            let found = match fs::symlink_metadata(&destination) {
+                Ok(_) if copy(&destination) => Ok((true, destination.clone())),
+                Ok(_) => super::transfer::vacant(&destination).map(|target| (false, target)),
+                Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(repository
+                    .get(skill.hash.as_str())
+                    .and_then(|folders| folders.iter().find(|target| copy(target)))
+                    .map_or((false, destination.clone()), |target| {
+                        (true, target.to_path_buf())
+                    })),
+                Err(error) => Err(error),
             };
-            let changes = &mut self.directories[owner].changes;
-            let item = SkillChange {
-                folder: folder.clone(),
-                hash: skill.hash.clone(),
-                updated: false,
-            };
-            match fs::symlink_metadata(&destination) {
-                Ok(_) => changes.conflicts.push(item),
-                Err(error) if error.kind() == io::ErrorKind::NotFound => changes.pending.push(item),
-                Err(error) => changes
-                    .errors
-                    .push(format!("{}: {error}", destination.display())),
+            match found {
+                Ok((false, target)) if self.blocked_destination(&target) => {}
+                Ok((_, target)) => changes.push(SkillChange {
+                    folder: folder.clone(),
+                    target,
+                }),
+                Err(error) => warnings.push(format!("{}: {error}", destination.display())),
             }
         }
+        changes
     }
 }
