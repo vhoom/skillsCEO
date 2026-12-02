@@ -13,7 +13,7 @@
 | `cargo winarm64` | Debug 构建 `aarch64-pc-windows-msvc` |
 | Windows 程序图标 | `build.rs` 把 `assets/brand/logo.ico` 嵌入 exe，资源管理器和快捷方式显示该图标；窗口和任务栏图标由运行时 `logo.png` 设置 |
 | 构建目标依赖缺失 | 需要对应 Rust target、Windows SDK 和 MSVC；别名不负责安装环境 |
-| GitHub Windows workflow | 仅 `workflow_dispatch` 手动触发；x64/x86/ARM64 独立矩阵，默认 Debug，可手工选 Release；上传免安装 ZIP 和 SHA-256 校验文件，不创建 Release |
+| GitHub 多平台 workflow | `.github/workflows/build.yml` 在 main 推送或手动触发时构建；Windows x64/x86/ARM64、Linux x64/ARM64 独立矩阵，默认 Release，可手工选 Debug；上传各目标二进制，文件名与 Cargo 目标名一致：Windows 为 `SkillsCEO.exe`，Linux 为 `SkillsCEO`，路径区分大小写；不创建 Release |
 | `ui-preview` 编译 feature | 加入 PNG 和原生窗口检测依赖；仅编译 feature 不自动截图 |
 | `cargo run --features ui-preview -- --capture-ui` | 启用 27 个固定场景，等待扫描完成和稳定帧后导出 PNG 到数据目录 `previews/`，完成后关闭窗口 |
 | 截图覆盖 | 中英/明暗、窄窗口、技能详情、目录提醒、统一管理、链接模式、目录命名校验、重复视图、标签管理、项目技能、AGENTS.md 编辑、项目技能删除确认、异常提醒手动入口及手动导入页面；不包含提示词或 ZIP 导入页面专项截图 |

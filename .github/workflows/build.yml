@@ -38,31 +38,31 @@ jobs:
             target: x86_64-pc-windows-msvc
             platform: windows-x64
             msvc: x64
-            bin: skillsceo.exe
+            bin: SkillsCEO.exe
 
           - os: windows-2022
             target: i686-pc-windows-msvc
             platform: windows-x86
             msvc: amd64_x86
-            bin: skillsceo.exe
+            bin: SkillsCEO.exe
 
           - os: windows-2022
             target: aarch64-pc-windows-msvc
             platform: windows-arm64
             msvc: amd64_arm64
-            bin: skillsceo.exe
+            bin: SkillsCEO.exe
 
           # ==================== Linux ======================
 
           - os: ubuntu-22.04
             target: x86_64-unknown-linux-gnu
             platform: linux-x64
-            bin: skillsceo
+            bin: SkillsCEO
 
           - os: ubuntu-22.04
             target: aarch64-unknown-linux-gnu
             platform: linux-arm64
-            bin: skillsceo
+            bin: SkillsCEO
 
     runs-on: ${{ matrix.os }}
 
