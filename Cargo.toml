@@ -1,6 +1,6 @@
 [package]
-name = "skillsceo"
-version = "1.12.1"
+name = "SkillsCEO"
+# 应用版本由 build.rs 按本地构建日期生成。
 edition = "2024"
 
 [features]
@@ -18,11 +18,18 @@ zip = { version = "4", default-features = false, features = ["deflate-flate2-zli
 image = { version = "0.25", default-features = false, features = ["png"] }
 flexi_logger = { version = "0.32.0", default-features = false }
 log = "0.4"
+memmap2 = "0.9"
 notify = "8"
+
+[build-dependencies]
+jiff = "1"
 
 [target.'cfg(windows)'.dependencies]
 raw-window-handle = { version = "0.6", optional = true }
 windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Storage_FileSystem", "Win32_System_IO", "Win32_System_Ioctl", "Win32_System_SystemServices"] }
+
+[target.'cfg(windows)'.build-dependencies]
+winresource = "0.1"
 
 [profile.release]
 lto = "thin"

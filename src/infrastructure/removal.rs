@@ -1,7 +1,7 @@
 use super::{directories, files::document_hash, management::ManagedDirectory};
 use crate::domain::directory::DirectoryKind;
 use std::{
-    collections::HashSet,
+    collections::{BTreeSet, HashSet},
     fs, io,
     path::{Path, PathBuf},
 };
@@ -33,7 +33,7 @@ pub struct Removal {
 #[derive(Debug)]
 pub enum RemovalError {
     Changed,
-    Shared,
+    Shared(Vec<PathBuf>),
     LinkedContainer,
     Io(io::Error),
 }
@@ -133,6 +133,7 @@ impl Removal {
     /// 检查其他位置是否依赖当前入口。`peers` 为同内容的位置，`require_copy` 指定是否须保留一个已索引副本。
     fn check_peers(&self, peers: &[PathBuf], require_copy: bool) -> Result<(), RemovalError> {
         let mut has_copy = !require_copy;
+        let mut references = BTreeSet::new();
         for peer in peers.iter().filter(|peer| *peer != &self.document) {
             let real = match peer.canonicalize() {
                 Ok(real) => real,
@@ -142,18 +143,31 @@ impl Removal {
             if real.starts_with(&self.entry)
                 || (real == self.real_document && uses_link(peer, &self.entry)?)
             {
-                return Err(RemovalError::Shared);
+                references.insert(reference_entry(peer)?);
             }
             if !has_copy {
                 has_copy =
                     real == self.real_document || document_hash(&fs::read(peer)?) == self.hash;
             }
         }
+        if !references.is_empty() {
+            return Err(RemovalError::Shared(references.into_iter().collect()));
+        }
         if !has_copy {
             return Err(RemovalError::Changed);
         }
         Ok(())
     }
+}
+
+/// 定位引用路径中的最近链接入口，无链接时保留文档路径。`document` 为引用方的技能文档。
+fn reference_entry(document: &Path) -> io::Result<PathBuf> {
+    for path in document.ancestors() {
+        if fs::symlink_metadata(path)?.is_symlink() {
+            return Ok(path.into());
+        }
+    }
+    Ok(document.into())
 }
 
 /// 检查其他位置的链接链是否经过待删入口。`path` 为其他出现路径，`entry` 为待删入口的绝对路径。

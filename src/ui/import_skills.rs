@@ -6,6 +6,7 @@ use super::{
 use crate::{
     app::{ImportStage, SkillsCeoApp},
     domain::locale::Text,
+    infrastructure::import::ImportAnalysis,
 };
 use eframe::egui::{self, Align, RichText, Sense, Stroke};
 
@@ -105,42 +106,59 @@ fn history(app: &mut SkillsCeoApp, ui: &mut egui::Ui) {
     }
     ui.add_space(16.0);
     widgets::heading(ui, app.text(Text::ImportHistory));
-    if app.import_stage() == Some(ImportStage::Review) {
-        let count: usize = app
-            .import_packages()
-            .iter()
-            .map(|package| package.skills.len())
-            .sum();
-        ui.horizontal(|ui| {
-            let enabled = count > 0 && !app.is_busy();
-            let label = app
-                .text(Text::ImportConfirmCount)
-                .replace("{count}", &count.to_string());
-            if ui
-                .add_enabled_ui(enabled, |ui| widgets::primary(ui, &label))
-                .inner
-                .clicked()
-            {
-                app.confirm_import(ui.ctx());
-            }
-            if ui.button(app.text(Text::Cancel)).clicked() {
-                app.cancel_import();
-            }
-        });
-        if let Some(error) = app.import_error() {
-            ui.colored_label(ui.visuals().error_fg_color, error);
-        }
-    }
-    for (index, record) in app.import_history.iter().enumerate().rev() {
+    let reviewing = app.import_stage() == Some(ImportStage::Review);
+    for index in (0..app.import_history.len()).rev() {
+        let record = &app.import_history[index];
         ui.push_id(index, |ui| {
             widgets::card(ui).show(ui, |ui| {
                 ui.set_min_width(ui.available_width());
                 ui.label(app.text(record.status));
+                if reviewing && index + 1 == app.import_history.len() {
+                    ui.weak(app.text(Text::ImportPreflightHint));
+                }
                 for package in &record.packages {
                     ui.separator();
                     widgets::card_title(ui, &package.name);
-                    for name in &package.skills {
-                        ui.label(format!("• {name}"));
+                    for skill in &package.skills {
+                        ui.horizontal_wrapped(|ui| {
+                            ui.label(format!("• {}", skill.name));
+                            ui.label(
+                                RichText::new(format!(
+                                    "SHA-256 {}",
+                                    skill.hash.chars().take(12).collect::<String>()
+                                ))
+                                .monospace()
+                                .weak(),
+                            )
+                            .on_hover_text(&skill.hash);
+                        });
+                        let (label, detail, error) = match &skill.analysis {
+                            ImportAnalysis::New(path) => {
+                                (Text::ImportWillAdd, path.display().to_string(), false)
+                            }
+                            ImportAnalysis::Present(path) => (
+                                Text::ImportAlreadyPresent,
+                                path.display().to_string(),
+                                false,
+                            ),
+                            ImportAnalysis::Conflict(path) => {
+                                (Text::ImportConflict, path.display().to_string(), true)
+                            }
+                            ImportAnalysis::Failed(reason) => {
+                                (Text::ImportAnalysisFailed, reason.clone(), true)
+                            }
+                        };
+                        let text = format!("{} · {detail}", app.text(label));
+                        let color = if error {
+                            ui.visuals().error_fg_color
+                        } else {
+                            Palette::of(ui).muted
+                        };
+                        ui.add(
+                            egui::Label::new(RichText::new(text).color(color))
+                                .wrap()
+                                .selectable(true),
+                        );
                     }
                     if package.skills.is_empty() {
                         ui.weak(app.text(Text::ImportNoSkills));
@@ -154,5 +172,36 @@ fn history(app: &mut SkillsCeoApp, ui: &mut egui::Ui) {
                 }
             });
         });
+        if reviewing && index + 1 == app.import_history.len() {
+            confirmation(app, ui);
+        }
+    }
+}
+
+/// 在分析结果后绘制确认操作。`app` 为导入状态，`ui` 为页面容器。
+fn confirmation(app: &mut SkillsCeoApp, ui: &mut egui::Ui) {
+    let count: usize = app
+        .import_packages()
+        .iter()
+        .map(|package| package.skills.len())
+        .sum();
+    ui.horizontal(|ui| {
+        let enabled = count > 0 && !app.is_busy();
+        let label = app
+            .text(Text::ImportConfirmCount)
+            .replace("{count}", &count.to_string());
+        if ui
+            .add_enabled_ui(enabled, |ui| widgets::primary(ui, &label))
+            .inner
+            .clicked()
+        {
+            app.confirm_import(ui.ctx());
+        }
+        if ui.button(app.text(Text::Cancel)).clicked() {
+            app.cancel_import();
+        }
+    });
+    if let Some(error) = app.import_error() {
+        ui.colored_label(ui.visuals().error_fg_color, error);
     }
 }

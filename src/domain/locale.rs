@@ -172,6 +172,12 @@ pub enum Text {
     PreparingImport,
     ImportConfirmHint,
     ImportConfirmCount,
+    ImportWillAdd,
+    ImportAlreadyPresent,
+    ImportConflict,
+    ImportAnalysisFailed,
+    ImportPreflightHint,
+    ApplyToAgents,
     ImportNoSkills,
     ImportResult,
     ImportingSkills,
@@ -277,7 +283,7 @@ impl Text {
     fn translations(self) -> (&'static str, &'static str) {
         use Text::*;
         match self {
-            Library => ("查看 skills", "Skill library"),
+            Library => ("查看 skills", "Skills library"),
             ManualImport => ("手动导入", "Manual import"),
             MalformedSkills => ("格式不规范的 skills", "Malformed skills"),
             ManualImportHint => (
@@ -290,12 +296,12 @@ impl Text {
                 "没有待手动导入的 skills",
                 "No skills awaiting manual import",
             ),
-            ManualSkillImported => ("已手动导入技能", "Skill imported manually"),
+            ManualSkillImported => ("已手动导入技能", "Skills imported manually"),
             ManualSkillChanged => (
                 "SKILL.md 或手动信息已变化，请刷新后重试",
                 "SKILL.md or its manual metadata changed. Refresh and try again.",
             ),
-            Groups => ("管理 skill 组", "Skill groups"),
+            Groups => ("管理 skills 组", "Skills groups"),
             Tags => ("标签管理", "Tag management"),
             Prompts => ("管理提示词", "Prompts"),
             Projects => ("管理我的项目", "My projects"),
@@ -304,7 +310,7 @@ impl Text {
             ClearSearch => ("清除搜索", "Clear search"),
             AllSources => ("所有来源", "All sources"),
             AllTags => ("所有标签", "All tags"),
-            AllGroups => ("所有 skill 组", "All groups"),
+            AllGroups => ("所有 skills 组", "All groups"),
             Refresh => ("刷新", "Refresh"),
             Skills => ("个技能", "skills"),
             Sources => ("个来源", "sources"),
@@ -316,11 +322,11 @@ impl Text {
             Delete => ("删除", "Delete"),
             DeleteFolder => (
                 "永久删除这个技能目录及其内容？",
-                "Permanently delete this skill folder and its contents?",
+                "Permanently delete this skills folder and its contents?",
             ),
             DeleteDocument => (
                 "永久删除这个技能文档？",
-                "Permanently delete this skill document?",
+                "Permanently delete this skills document?",
             ),
             DeleteLink => (
                 "删除这个链接？目标文件将保留。",
@@ -341,7 +347,7 @@ impl Text {
                 "此位置位于共享目录链接内，请从实际目录管理",
                 "This location is inside a shared directory link. Manage it from the original directory.",
             ),
-            BackToSkills => ("返回技能列表", "Back to skill list"),
+            BackToSkills => ("返回技能列表", "Back to skills list"),
             Favorite => ("收藏", "Favorite"),
             Unfavorite => ("取消收藏", "Unfavorite"),
             Details => ("查看详情", "View details"),
@@ -349,7 +355,7 @@ impl Text {
             SetTags => ("设置标签", "Set tags"),
             AddProject => ("加入项目", "Add to project"),
             NothingAdded => ("没有添加过", "Nothing added yet"),
-            AddSkillToAgent => ("将此skill添加到", "Add this skill to "),
+            AddSkillToAgent => ("将此skill添加到", "Add this skills to "),
             AgentReminder => ("Agent 技能", "Agent skills"),
             CheckAgentTarget => (
                 "需要检查目标目录，点击查看结果。",
@@ -358,7 +364,7 @@ impl Text {
             RetryAfterOperation => ("请在完成后重试。", "Try again when it finishes."),
             PointsTo => ("指向", "Points to"),
             BatchTags => ("批量设置标签", "Set tags"),
-            BatchGroups => ("批量加入skills组", "Add to skill groups"),
+            BatchGroups => ("批量加入skills组", "Add to skills groups"),
             BatchProjects => ("批量加入项目", "Add to projects"),
             BatchAgent => ("批量管理 Agent 技能", "Manage agent skills"),
             BatchDelete => ("批量删除", "Batch delete"),
@@ -389,9 +395,9 @@ impl Text {
                 "已添加 {added}，已存在 {present}，失败 {failed}",
                 "{added} added, {present} already present, {failed} failed",
             ),
-            SkillOperation => ("skills 操作", "Skill operations"),
+            SkillOperation => ("skills 操作", "Skills operations"),
             SkillsManagement => ("自动管理", "Automatic management"),
-            SkillsCenterDirectory => ("统一管理目录", "Managed skill directory"),
+            SkillsCenterDirectory => ("统一管理目录", "Managed skills directory"),
             Repository => ("仓库", "Repository"),
             LinkRequiresManaged => (
                 "纳入统一管理仓库的技能可为 agents 创建快捷链接，否则复制技能目录。",
@@ -406,11 +412,11 @@ impl Text {
             AgentBatchRemove => ("删除", "Remove"),
             SoleCopyTitle => (
                 "删除唯一的技能副本？",
-                "Delete the only copy of this skill?",
+                "Delete the only copy of this skills?",
             ),
             SoleCopyBody => (
                 "以下技能不在仓库中，所有 skills 目录里也没有其他副本。从 {agent} 移除会永久删除这些技能目录：",
-                "These skills are not in the repository and have no other copy in any skill directory. Removing them from {agent} permanently deletes these folders:",
+                "These skills are not in the repository and have no other copy in any skills directory. Removing them from {agent} permanently deletes these folders:",
             ),
             UnsavedDraft => (
                 "当前弹窗有未保存的修改，请先保存或取消。",
@@ -460,7 +466,7 @@ impl Text {
             AddingSkill => ("正在添加技能…", "Adding skill…"),
             SkillAdded => ("已添加", "Added"),
             SkillAlreadyAdded => ("已添加过", "Already added"),
-            SkillAddFailed => ("添加技能失败", "Could not add skill"),
+            SkillAddFailed => ("添加技能失败", "Could not add skills"),
             DestinationExists => ("目标已有同名项", "Destination already exists"),
             SymbolicLink => ("符号链接", "Symbolic link"),
             Junction => ("目录联接", "Junction"),
@@ -469,11 +475,11 @@ impl Text {
             NoSkills => ("未找到技能", "No skills found"),
             NoSkillsHelp => (
                 "在设置中添加技能目录。",
-                "Add a skill directory in Settings.",
+                "Add a skills directory in Settings.",
             ),
             ClearFilters => ("清除筛选", "Clear filters"),
             General => ("基础设置", "General"),
-            SkillDirectories => ("skills 目录设置", "Skill directories"),
+            SkillDirectories => ("skills 目录设置", "Skills directories"),
             AgentDirectories => ("可管理的 agents", "Managed agents"),
             About => ("关于", "About"),
             Language => ("国家 / 语言", "Country / language"),
@@ -490,7 +496,7 @@ impl Text {
             ImportBrowseZip => ("选择 ZIP 文件", "Choose ZIP files"),
             ImportSourceHint => (
                 "将技能文件夹或 ZIP 拖入此处，可一次拖入多个。",
-                "Drop skill folders or ZIP archives here. Add multiple at once.",
+                "Drop skills folders or ZIP archives here. Add multiple at once.",
             ),
             ImportDropActive => ("松开鼠标开始扫描", "Release to scan"),
             PreparingImport => ("正在读取导入内容…", "Reading import contents…"),
@@ -499,6 +505,21 @@ impl Text {
                 "Confirm to copy into the SkillsCenter repository.",
             ),
             ImportConfirmCount => ("导入 {count} 个 skills", "Import {count} skills"),
+            ApplyToAgents => ("应用到 agents", "Apply to agents"),
+            ImportWillAdd => ("预计新增", "Will be added"),
+            ImportAlreadyPresent => (
+                "仓库或本批次已有相同内容",
+                "Identical contents in repository or batch",
+            ),
+            ImportConflict => (
+                "同名目标内容不同，无法导入",
+                "Different contents at the same destination; import will fail",
+            ),
+            ImportAnalysisFailed => ("无法分析", "Could not analyze"),
+            ImportPreflightHint => (
+                "请先核对以下分析；确认导入时将重新检查目标。",
+                "Review the analysis below. Destinations will be checked again when importing.",
+            ),
             ImportNoSkills => (
                 "未找到有效的 SKILL.md。",
                 "No valid SKILL.md files were found.",
@@ -508,14 +529,14 @@ impl Text {
                 "{added} added, {present} already in repository, {failed} failed",
             ),
             ImportingSkills => ("正在导入 skills…", "Importing skills…"),
-            ImportInterrupted => ("技能导入中断。", "Skill import was interrupted."),
+            ImportInterrupted => ("技能导入中断。", "Skills import was interrupted."),
             ImportGroupSaveFailed => (
                 "技能已复制，但自动分组未能保存。",
                 "Skills were copied, but the automatic group could not be saved.",
             ),
             AddAgentDirectory => ("添加 agents 目录", "Add agent directory"),
             RenameDirectory => ("重命名目录", "Rename directory"),
-            SkillDirectoryName => ("skills 目录名称", "Skill directory name"),
+            SkillDirectoryName => ("skills 目录名称", "Skills directory name"),
             AgentDirectoryName => ("agents 名称", "Agent name"),
             NameTooLong => (
                 "名称最多允许 {limit} 个字符。",
@@ -533,18 +554,18 @@ impl Text {
             Close => ("关闭", "Close"),
             Copy => ("复制原文", "Copy document"),
             Copied => ("已复制到剪贴板", "Copied to clipboard"),
-            SkillDocument => ("技能文档", "Skill document"),
+            SkillDocument => ("技能文档", "Skills document"),
             Create => ("创建", "Create"),
             GroupName => ("组名", "Group name"),
             Description => ("描述", "Description"),
             Edit => ("编辑", "Edit"),
-            EditGroup => ("编辑技能组", "Edit skill group"),
+            EditGroup => ("编辑技能组", "Edit skills group"),
             RequiredDescription => ("请填写组描述。", "Enter a group description."),
             RemoveGroup => ("移除技能组", "Remove group"),
-            EmptyGroups => ("暂无技能组", "No skill groups"),
-            SkillUnavailable => ("技能不可用", "Skill unavailable"),
+            EmptyGroups => ("暂无技能组", "No skills groups"),
+            SkillUnavailable => ("技能不可用", "Skills unavailable"),
             NewTagHint => ("输入标签名，按回车添加", "Type a tag and press Enter"),
-            NewGroup => ("新建技能组", "New skill group"),
+            NewGroup => ("新建技能组", "New skills group"),
             RemoveFromGroup => ("从此组移除", "Remove from this group"),
             AddTag => ("添加标签", "Add tag"),
             ChooseProjectRoot => (
@@ -559,7 +580,7 @@ impl Text {
             ProjectSkills => ("项目使用的技能", "Project skills"),
             EmptyProjectSkills => (
                 "尚未加入技能，可在技能列表中选择“加入项目”。",
-                "Use “Add to project” in the skill library to add skills.",
+                "Use “Add to project” in the skills library to add skills.",
             ),
             EmptyProjects => ("暂无项目目录", "No project folders"),
             SelectProject => (
@@ -618,7 +639,7 @@ impl Text {
             EmptyCollections => ("暂无内容", "No items"),
             CollectionHint => (
                 "在技能卡片上添加成员。",
-                "Add members from the skill cards.",
+                "Add members from the skills cards.",
             ),
             NoAgents => (
                 "请先在设置中添加 agents 目录。",
@@ -644,7 +665,7 @@ impl Text {
             OpenFile => ("打开源文件", "Open source file"),
             OpenFailed => ("无法打开源文件", "Could not open source file"),
             PromptBody => ("在这里输入提示词…", "Write your prompt here…"),
-            Loading => ("正在读取技能目录…", "Reading skill directories…"),
+            Loading => ("正在读取技能目录…", "Reading skills directories…"),
         }
     }
 }

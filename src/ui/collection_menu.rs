@@ -1,8 +1,9 @@
-use super::theme::metrics;
+use super::{theme::metrics, widgets};
 use crate::{
-    app::{CollectionKind, SkillsCeoApp},
+    app::{AgentAction, AgentAddState, CollectionKind, SkillsCeoApp},
     domain::{
         catalog::Skill,
+        directory::DirectoryEntry,
         locale::{Locale, Text},
         preferences::Project,
     },
@@ -13,6 +14,64 @@ const POPUP_GAP: f32 = 4.0;
 const POPUP_WIDTH: f32 = 216.0;
 const MAX_LIST_HEIGHT: f32 = 260.0;
 pub(super) const ARROW_SPACE: f32 = 16.0;
+
+/// Agent 菜单选定的目标与操作。
+pub(super) struct AgentSelection {
+    pub agent: DirectoryEntry,
+    pub state: AgentAddState,
+    pub action: AgentAction,
+}
+
+/// 列出技能集合在各 Agent 的安装状态并返回所选操作。`app` 为应用快照，`ui` 为菜单，`skills` 为完整技能集合。
+pub(super) fn agent_targets(
+    app: &SkillsCeoApp,
+    ui: &mut egui::Ui,
+    skills: &[&Skill],
+) -> Option<AgentSelection> {
+    if app.preferences.agent_directories.is_empty() {
+        ui.weak(app.text(Text::NoAgents));
+        return None;
+    }
+    let locale = app.preferences.locale;
+    let add = locale.text(Text::AgentBatchAdd);
+    let remove = locale.text(Text::AgentBatchRemove);
+    let actions_width = widgets::button_width(ui, add)
+        + widgets::button_width(ui, remove)
+        + ui.spacing().item_spacing.x * 2.0;
+    ui.set_min_width(160.0 + actions_width);
+    let mut chosen = None;
+    for agent in &app.preferences.agent_directories {
+        let state = app.agent_add_state(skills, agent);
+        let mixed = matches!(state, AgentAddState::Mixed);
+        ui.horizontal(|ui| {
+            let width = if mixed {
+                ui.available_width() - actions_width
+            } else {
+                ui.available_width()
+            };
+            let clicked = super::agent_button::show(ui, agent, width, state, locale).clicked();
+            let action = if clicked && !mixed {
+                Some(AgentAction::Toggle)
+            } else if mixed && ui.button(add).clicked() {
+                Some(AgentAction::Add)
+            } else {
+                None
+            };
+            let remove_clicked = mixed && ui.button(remove).clicked();
+            if let Some(action) = action.or(remove_clicked.then_some(AgentAction::Remove)) {
+                chosen = Some(AgentSelection {
+                    agent: agent.clone(),
+                    state,
+                    action,
+                });
+            }
+        });
+    }
+    if chosen.is_some() {
+        ui.close();
+    }
+    chosen
+}
 
 /// 技能菜单可选的目标类型。
 #[derive(Clone, Copy, Hash)]

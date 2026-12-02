@@ -6,11 +6,7 @@ pub(super) use form::group_form;
 use super::{collection_menu, theme::Palette, widgets};
 use crate::{
     app::{CollectionKind, Dialog, SkillsCeoApp},
-    domain::{
-        catalog::Collection,
-        locale::{Locale, Text},
-        preferences::Project,
-    },
+    domain::{catalog::Collection, locale::Text},
 };
 use eframe::egui::{self, RichText};
 use members::MemberList;
@@ -19,6 +15,7 @@ use members::MemberList;
 enum Action {
     Edit,
     AddToProject(usize),
+    ApplyToAgent(collection_menu::AgentSelection),
     CopyToFolder,
     Details(String),
     RemoveMember(String),
@@ -53,16 +50,9 @@ pub fn render(app: &mut SkillsCeoApp, ui: &mut egui::Ui, frame: &eframe::Frame) 
                             egui::collapsing_header::CollapsingState::load_with_default_open(
                                 ui.ctx(),
                                 ui.make_persistent_id("members"),
-                                true,
+                                false,
                             );
-                        if let Some(action) = header(
-                            ui,
-                            group,
-                            &app.preferences.projects,
-                            locale,
-                            !app.is_file_operation_running() && !app.is_scanning(),
-                            &mut expanded,
-                        ) {
+                        if let Some(action) = header(ui, app, group, &members, &mut expanded) {
                             pending = Some((index, action));
                         }
                         expanded.show_body_unindented(ui, |ui| {
@@ -82,6 +72,20 @@ pub fn render(app: &mut SkillsCeoApp, ui: &mut egui::Ui, frame: &eframe::Frame) 
         });
     if let Some((index, action)) = pending {
         match action {
+            Action::ApplyToAgent(selection) => {
+                match members.documents(&app.preferences.groups[index].skill_ids) {
+                    Ok(paths) => app.add_skill_documents(
+                        paths,
+                        &selection.agent,
+                        selection.state,
+                        selection.action,
+                        ui.ctx(),
+                    ),
+                    Err(id) => {
+                        app.notify(format!("{} · {id}", app.text(Text::SkillUnavailable)), true)
+                    }
+                }
+            }
             Action::AddToProject(project) => {
                 match members.documents(&app.preferences.groups[index].skill_ids) {
                     Ok(paths) => app.add_to_project(project, paths, ui.ctx()),
@@ -116,15 +120,16 @@ pub fn render(app: &mut SkillsCeoApp, ui: &mut egui::Ui, frame: &eframe::Frame) 
     }
 }
 
-/// 绘制组头并返回操作。`ui` 为卡片，`group` 为技能组，`projects` 为项目列表，`locale` 为语言，`can_copy` 为复制权限，`expanded` 为成员展开状态。
+/// 绘制组头并返回操作。`ui` 为卡片，`app` 为状态，`group` 为技能组，`members` 为成员索引，`expanded` 为展开状态。
 fn header(
     ui: &mut egui::Ui,
+    app: &SkillsCeoApp,
     group: &Collection,
-    projects: &[Project],
-    locale: Locale,
-    can_copy: bool,
+    members: &MemberList<'_>,
     expanded: &mut egui::collapsing_header::CollapsingState,
 ) -> Option<Action> {
+    let locale = app.preferences.locale;
+    let can_copy = !app.is_file_operation_running() && !app.is_scanning();
     let palette = Palette::of(ui);
     egui::Frame::new()
         .fill(palette.inset)
@@ -166,7 +171,7 @@ fn header(
                                 .show(ui, |ui| {
                                     collection_menu::project_targets(
                                         ui,
-                                        projects,
+                                        &app.preferences.projects,
                                         locale,
                                         can_copy && !group.skill_ids.is_empty(),
                                     )
@@ -175,12 +180,37 @@ fn header(
                         })
                         .inner
                         .flatten();
+                    let agent = ui
+                        .add_enabled_ui(!group.skill_ids.is_empty(), |ui| {
+                            ui.menu_button(locale.text(Text::ApplyToAgents), |ui| {
+                                egui::ScrollArea::vertical()
+                                    .max_height(230.0)
+                                    .show(ui, |ui| match members.skills(&group.skill_ids) {
+                                        Ok(skills) => {
+                                            collection_menu::agent_targets(app, ui, &skills)
+                                        }
+                                        Err(id) => {
+                                            ui.weak(format!(
+                                                "{} · {id}",
+                                                app.text(Text::SkillUnavailable)
+                                            ));
+                                            None
+                                        }
+                                    })
+                                    .inner
+                            })
+                            .inner
+                            .flatten()
+                        })
+                        .inner;
                     if ui.button(locale.text(Text::Edit)).clicked() {
                         Some(Action::Edit)
                     } else if copy {
                         Some(Action::CopyToFolder)
                     } else if remove {
                         Some(Action::RemoveGroup)
+                    } else if let Some(selection) = agent {
+                        Some(Action::ApplyToAgent(selection))
                     } else {
                         project.map(Action::AddToProject)
                     }
@@ -201,10 +231,16 @@ fn inline_title(ui: &mut egui::Ui, name: &str, fraction: f32) {
     });
 }
 
-/// 在剩余宽度内显示单行说明。`ui` 为信息行，`description` 为说明文本。
+/// 合并换行后在剩余宽度内显示单行说明。`ui` 为信息行，`description` 为说明文本。
 fn summary(ui: &mut egui::Ui, description: &str) {
     if !description.is_empty() {
-        let text = RichText::new(description).color(Palette::of(ui).muted);
-        ui.add(egui::Label::new(text).truncate());
+        let single_line = description
+            .lines()
+            .map(str::trim)
+            .collect::<Vec<_>>()
+            .join(" ");
+        let text = RichText::new(single_line).color(Palette::of(ui).muted);
+        ui.add(egui::Label::new(text).truncate())
+            .on_hover_text(description);
     }
 }

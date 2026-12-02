@@ -1,7 +1,7 @@
 use super::SkillsCeoApp;
 use crate::{
     domain::{catalog::Collection, locale::Text},
-    infrastructure::import::{self, PackageResult, PreparedPackage},
+    infrastructure::import::{self, ImportAnalysis, PackageResult, PreparedPackage},
 };
 use eframe::egui;
 use std::{
@@ -24,10 +24,20 @@ pub struct ImportRecord {
 pub struct RecognitionRecord {
     /// 来源名称。
     pub name: String,
-    /// 识别到的技能名称。
-    pub skills: Vec<String>,
+    /// 识别到的技能名称和内容摘要。
+    pub skills: Vec<RecognizedSkill>,
     /// 识别过程中遇到的问题。
     pub warnings: Vec<String>,
+}
+
+/// 导入记录中的技能内容标识。
+pub struct RecognizedSkill {
+    /// 文档中的技能名称。
+    pub name: String,
+    /// 完整文档原始字节的 SHA-256。
+    pub hash: String,
+    /// 确认前的导入分析快照。
+    pub analysis: ImportAnalysis,
 }
 
 /// 技能导入批次的当前阶段。
@@ -112,8 +122,9 @@ impl SkillsCeoApp {
         if paths.is_empty() || self.import_state.is_some() {
             return;
         }
+        let center = self.skills_center.clone();
         let receiver = super::worker::run("import-prepare", context, move || {
-            paths.into_iter().map(import::prepare_package).collect()
+            import::prepare_packages(paths, &center)
         });
         self.import_state = Some(ImportState {
             phase: ImportPhase::Preparing(receiver),
@@ -147,7 +158,11 @@ impl SkillsCeoApp {
                             skills: package
                                 .skills
                                 .iter()
-                                .map(|skill| skill.name.clone())
+                                .map(|skill| RecognizedSkill {
+                                    name: skill.name.clone(),
+                                    hash: skill.hash.clone(),
+                                    analysis: skill.analysis.clone(),
+                                })
                                 .collect(),
                             warnings: package.warnings.clone(),
                         })
@@ -305,7 +320,11 @@ impl SkillsCeoApp {
         for package in &packages {
             for item in &package.skills {
                 if let Err(error) = &item.result {
-                    message.push_str(&format!("\n{} · {error}", item.skill.name));
+                    message.push_str(&format!(
+                        "\n{} · {}",
+                        item.skill.name,
+                        self.install_error(error)
+                    ));
                 }
             }
         }

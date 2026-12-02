@@ -1,0 +1,88 @@
+use crate::infrastructure::installation::{InstallError, agent_slot, same_contents, skill_source};
+use std::{
+    collections::HashMap,
+    ffi::OsString,
+    fs, io,
+    path::{Path, PathBuf},
+};
+
+/// 确认导入前核对得到的目标状态。
+#[derive(Clone)]
+pub enum ImportAnalysis {
+    /// 目标尚不存在，可新增。
+    New(PathBuf),
+    /// 仓库或本批次中已有相同目录内容。
+    Present(PathBuf),
+    /// 同名目标的目录内容不同。
+    Conflict(PathBuf),
+    /// 无法核对的具体原因。
+    Failed(String),
+}
+
+/// 按导入顺序核对仓库及本批次的同名目标。
+pub(super) struct ImportAnalyzer<'a> {
+    center: &'a Path,
+    planned: HashMap<OsString, PathBuf>,
+}
+
+impl<'a> ImportAnalyzer<'a> {
+    /// 初始化目标核对器。`center` 为仓库根目录。
+    pub(super) fn new(center: &'a Path) -> Self {
+        Self {
+            center,
+            planned: HashMap::new(),
+        }
+    }
+
+    /// 核对技能并登记预计新增项。`document` 为技能入口文档。
+    pub(super) fn analyze(&mut self, document: &Path) -> ImportAnalysis {
+        match self.inspect(document) {
+            Ok(analysis) => analysis,
+            Err(InstallError::DestinationExists(path)) => ImportAnalysis::Conflict(path),
+            Err(error) => ImportAnalysis::Failed(error.to_string()),
+        }
+    }
+
+    /// 比较当前目标和先前来源。`document` 为技能入口文档。
+    fn inspect(&mut self, document: &Path) -> Result<ImportAnalysis, InstallError> {
+        let (source, target, present) = inspect_destination(document, self.center)?;
+        if present {
+            return Ok(ImportAnalysis::Present(target));
+        }
+        let key =
+            agent_slot(document).ok_or_else(|| io::Error::other("Skill folder has no name"))?;
+        if let Some(previous) = self.planned.get(&key) {
+            return if same_contents(&source, previous)? {
+                Ok(ImportAnalysis::Present(target))
+            } else {
+                Err(InstallError::DestinationExists(target))
+            };
+        }
+        self.planned.insert(key, source);
+        Ok(ImportAnalysis::New(target))
+    }
+}
+
+/// 核对目标并返回真实来源、目标和内容一致标记。`document` 为入口文档，`center` 为仓库根目录。
+pub(super) fn inspect_destination(
+    document: &Path,
+    center: &Path,
+) -> Result<(PathBuf, PathBuf, bool), InstallError> {
+    let (folder, source) = skill_source(document)?;
+    let target = center.join(folder);
+    match fs::symlink_metadata(&target) {
+        Ok(metadata) => {
+            return if metadata.is_dir() && same_contents(&source, &target)? {
+                Ok((source, target, true))
+            } else {
+                Err(InstallError::DestinationExists(target))
+            };
+        }
+        Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+        Err(error) => return Err(error.into()),
+    }
+    if center.starts_with(&source) {
+        return Err(io::Error::other("Repository must be outside the source skill folder").into());
+    }
+    Ok((source, target, false))
+}

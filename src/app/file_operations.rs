@@ -213,7 +213,14 @@ impl SkillsCeoApp {
     fn removal_error_message(&self, error: &RemovalError) -> String {
         match error {
             RemovalError::Changed => self.text(Text::LocationChanged).into(),
-            RemovalError::Shared => self.text(Text::SharedLocation).into(),
+            RemovalError::Shared(paths) => {
+                let mut message = self.text(Text::SharedLocation).to_owned();
+                for path in paths {
+                    message.push('\n');
+                    message.push_str(&path.display().to_string());
+                }
+                message
+            }
             RemovalError::LinkedContainer => self.text(Text::LinkedContainer).into(),
             RemovalError::Io(error) => format!("{} · {error}", self.text(Text::DeleteFailed)),
         }

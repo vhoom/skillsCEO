@@ -53,6 +53,7 @@ impl JunctionReport {
         let mut pending: Vec<_> = entries.iter().collect();
         while !pending.is_empty() {
             let before = report.removed;
+            let mut blocked = Vec::new();
             pending.retain(|entry| {
                 let result = peers
                     .get(&entry.hash)
@@ -61,17 +62,16 @@ impl JunctionReport {
                     .and_then(|paths| entry.execute(sources, paths));
                 match result {
                     Ok(()) => report.removed += 1,
-                    Err(RemovalError::Shared) => return true,
+                    Err(error @ RemovalError::Shared(_)) => {
+                        blocked.push((entry.path().to_owned(), error));
+                        return true;
+                    }
                     Err(error) => report.failures.push((entry.path().to_owned(), error)),
                 }
                 false
             });
             if report.removed == before {
-                report.failures.extend(
-                    pending
-                        .iter()
-                        .map(|entry| (entry.path().to_owned(), RemovalError::Shared)),
-                );
+                report.failures.extend(blocked);
                 break;
             }
         }

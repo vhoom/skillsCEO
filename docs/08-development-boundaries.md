@@ -5,9 +5,13 @@
 | 功能/条件 | 实际效果 |
 | --- | --- |
 | `cargo build` / `cargo run` | 默认 Debug，构建/运行本机目标；数据位置为编译时项目目录的 `.skillceo/` |
+| 应用版本 | 每次构建自动读取构建机器的本地日期，使用 `(年份 - 2025).月份.日期`，例如 `2026-12-01 → 1.12.1`、`2027-01-02 → 2.1.2`；跨天再次构建会更新，无须修改源码；已生成程序的版本不随启动日期变化 |
+| 版本使用位置 | 关于页、启动日志、Windows exe 的字符串与数字版本属性共用构建版本；Cargo 包版本仅为内部元数据，不作为应用版本 |
+| `scripts/package-windows.ps1` | 默认构建 x64、x86 Release，指定 `-Configuration Debug` 时构建 Debug；从生成 exe 的产品版本属性读取版本，输出 `dist/SkillsCEO-<版本>-windows-<架构>.exe`，不另行计算日期 |
 | `cargo win64` | Debug 构建 `x86_64-pc-windows-msvc` |
 | `cargo win32` | Debug 构建 `i686-pc-windows-msvc` |
 | `cargo winarm64` | Debug 构建 `aarch64-pc-windows-msvc` |
+| Windows 程序图标 | `build.rs` 把 `assets/brand/logo.ico` 嵌入 exe，资源管理器和快捷方式显示该图标；窗口和任务栏图标由运行时 `logo.png` 设置 |
 | 构建目标依赖缺失 | 需要对应 Rust target、Windows SDK 和 MSVC；别名不负责安装环境 |
 | GitHub Windows workflow | 仅 `workflow_dispatch` 手动触发；x64/x86/ARM64 独立矩阵，默认 Debug，可手工选 Release；上传免安装 ZIP 和 SHA-256 校验文件，不创建 Release |
 | `ui-preview` 编译 feature | 加入 PNG 和原生窗口检测依赖；仅编译 feature 不自动截图 |
@@ -64,6 +68,6 @@
 | `app/prompts*`、`infrastructure/prompts*`、`ui/prompts*` | 提示词与模板读写 | 06 |
 | `app/import.rs`、`infrastructure/import.rs`、`ui/import_skills.rs` | 文件夹/ZIP 导入 | 07 |
 | `ui/mod.rs`、`navigation.rs`、`dialogs.rs`、`dialog_buttons.rs`、`chrome.rs`、`widgets.rs`、`icons.rs`、`theme*`、`window.rs` | 页面组织、弹窗、键盘、公共组件、主题和窗口 | 01–07 |
-| `preview*`、`.cargo/config.toml`、`.github/workflows/windows-build.yml`、`Cargo.toml` | 开发截图、平台构建和依赖配置 | 08 |
+| `preview*`、`.cargo/config.toml`、`.github/workflows/windows-build.yml`、`Cargo.toml`、`build.rs` | 开发截图、平台构建和依赖配置 | 08 |
 
 本目录不把项目 `skills/` 下供开发使用的第三方设计资料当作 SkillsCEO 已实现的运行功能；运行能力以上述 `src/` 代码及构建配置为准。

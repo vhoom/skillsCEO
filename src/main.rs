@@ -12,7 +12,7 @@ fn main() -> eframe::Result {
     let _logger = infrastructure::logging::init();
     log::info!(
         "Starting SkillsCEO {} ({})",
-        env!("CARGO_PKG_VERSION"),
+        domain::APP_VERSION,
         std::env::consts::ARCH
     );
     let _instance = match infrastructure::paths::data_directory()

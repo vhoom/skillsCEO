@@ -45,13 +45,14 @@ impl<'a> MemberList<'a> {
 
     /// 解析整组复制所需的文档路径。`ids` 为成员哈希，无法读取时返回对应标识。
     pub(super) fn documents<'b>(&self, ids: &'b [String]) -> Result<Vec<PathBuf>, &'b str> {
+        self.skills(ids)
+            .map(|skills| skills.into_iter().map(|skill| skill.path.clone()).collect())
+    }
+
+    /// 解析完整成员集合。`ids` 为成员哈希，缺失成员时返回对应标识。
+    pub(super) fn skills<'b>(&self, ids: &'b [String]) -> Result<Vec<&'a Skill>, &'b str> {
         ids.iter()
-            .map(|id| {
-                self.skills
-                    .get(id.as_str())
-                    .map(|skill| skill.path.clone())
-                    .ok_or(id.as_str())
-            })
+            .map(|id| self.skills.get(id.as_str()).copied().ok_or(id.as_str()))
             .collect()
     }
 
