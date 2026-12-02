@@ -1,6 +1,6 @@
 [package]
 name = "SkillsCEO"
-version = "1.12.1"
+# 应用版本由 build.rs 按本地构建日期生成。
 edition = "2024"
 
 [features]
@@ -20,6 +20,9 @@ flexi_logger = { version = "0.32.0", default-features = false }
 log = "0.4"
 memmap2 = "0.9"
 notify = "8"
+
+[build-dependencies]
+jiff = "1"
 
 [target.'cfg(windows)'.dependencies]
 raw-window-handle = { version = "0.6", optional = true }

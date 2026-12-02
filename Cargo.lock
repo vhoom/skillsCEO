@@ -4,11 +4,12 @@ version = 4
 
 [[package]]
 name = "SkillsCEO"
-version = "1.12.1"
+version = "0.0.0"
 dependencies = [
  "eframe",
  "flexi_logger",
  "image",
+ "jiff",
  "log",
  "memmap2",
  "notify",

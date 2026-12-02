@@ -396,7 +396,7 @@ fn about(app: &SkillsCeoApp, ui: &mut egui::Ui) {
         );
         widgets::badge(
             ui,
-            &format!("{} {}", app.text(Text::Version), env!("CARGO_PKG_VERSION")),
+            &format!("{} {}", app.text(Text::Version), crate::domain::APP_VERSION),
             true,
         );
         ui.add_space(14.0);

@@ -5,6 +5,9 @@
 | 功能/条件 | 实际效果 |
 | --- | --- |
 | `cargo build` / `cargo run` | 默认 Debug，构建/运行本机目标；数据位置为编译时项目目录的 `.skillceo/` |
+| 应用版本 | 每次构建自动读取构建机器的本地日期，使用 `(年份 - 2025).月份.日期`，例如 `2026-12-01 → 1.12.1`、`2027-01-02 → 2.1.2`；跨天再次构建会更新，无须修改源码；已生成程序的版本不随启动日期变化 |
+| 版本使用位置 | 关于页、启动日志、Windows exe 的字符串与数字版本属性共用构建版本；Cargo 包版本仅为内部元数据，不作为应用版本 |
+| `scripts/package-windows.ps1` | 默认构建 x64、x86 Release，指定 `-Configuration Debug` 时构建 Debug；从生成 exe 的产品版本属性读取版本，输出 `dist/SkillsCEO-<版本>-windows-<架构>.exe`，不另行计算日期 |
 | `cargo win64` | Debug 构建 `x86_64-pc-windows-msvc` |
 | `cargo win32` | Debug 构建 `i686-pc-windows-msvc` |
 | `cargo winarm64` | Debug 构建 `aarch64-pc-windows-msvc` |
