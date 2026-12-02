@@ -121,12 +121,13 @@ impl SkillsCeoApp {
 
     /// 开始扫描所选来源。`paths` 为一个或多个文件夹或 ZIP，`context` 为窗口上下文。
     pub fn prepare_import(&mut self, paths: Vec<PathBuf>, context: &egui::Context) {
-        if paths.is_empty() || self.import_state.is_some() {
+        if paths.is_empty() || self.import_state.is_some() || self.is_busy() {
             return;
         }
         let center = self.skills_center.clone();
+        let overwrite = self.import_overwrite;
         let receiver = super::worker::run("import-prepare", context, move || {
-            import::prepare_packages(paths, &center)
+            import::prepare_packages(paths, &center, overwrite)
         });
         self.import_state = Some(ImportState {
             phase: ImportPhase::Preparing(receiver),
@@ -229,6 +230,18 @@ impl SkillsCeoApp {
             .and_then(|state| state.error.as_deref())
     }
 
+    /// 返回下一批导入的覆盖模式。
+    pub fn import_overwrite(&self) -> bool {
+        self.import_overwrite
+    }
+
+    /// 在没有导入批次时更改覆盖模式。`enabled` 表示允许替换同名技能。
+    pub fn set_import_overwrite(&mut self, enabled: bool) {
+        if self.import_state.is_none() && !self.is_busy() {
+            self.import_overwrite = enabled;
+        }
+    }
+
     /// 确认复制已识别技能。`context` 用于刷新仓库扫描。
     pub fn confirm_import(&mut self, context: &egui::Context) {
         if self.is_busy() {
@@ -308,9 +321,7 @@ impl SkillsCeoApp {
         log::info!("Import complete: added={added}, present={present}, failed={failed}");
         let group_save_failed = self.save_import_groups(group_members);
         self.import_state = None;
-        if added > 0 {
-            self.refresh(context);
-        }
+        self.refresh(context);
         let mut message = self
             .text(Text::ImportResult)
             .replace("{added}", &added.to_string())

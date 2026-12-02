@@ -1,3 +1,4 @@
+use super::snapshot;
 use crate::infrastructure::installation::{InstallError, agent_slot, same_contents, skill_source};
 use std::{
     collections::HashMap,
@@ -13,6 +14,8 @@ pub enum ImportAnalysis {
     New(PathBuf),
     /// 仓库或本批次中已有相同目录内容。
     Present(PathBuf),
+    /// 目标内容不同，将使用来源目录替换。
+    Replace(PathBuf),
     /// 同名目标的目录内容不同。
     Conflict {
         /// 仓库中的冲突目标。
@@ -33,14 +36,22 @@ pub enum ImportAnalysis {
 pub(super) struct ImportAnalyzer<'a> {
     center: &'a Path,
     planned: HashMap<OsString, PathBuf>,
+    /// 是否允许替换仓库中的独立同名技能目录。
+    overwrite: bool,
 }
 
 impl<'a> ImportAnalyzer<'a> {
-    /// 初始化目标核对器。`center` 为仓库根目录。
-    pub(super) fn new(center: &'a Path) -> Self {
+    /// 返回批次使用的仓库目录。
+    pub(super) fn center(&self) -> &Path {
+        self.center
+    }
+
+    /// 初始化目标核对器。`center` 为仓库根目录，`overwrite` 表示允许替换同名技能目录。
+    pub(super) fn new(center: &'a Path, overwrite: bool) -> Self {
         Self {
             center,
             planned: HashMap::new(),
+            overwrite,
         }
     }
 
@@ -66,10 +77,8 @@ impl<'a> ImportAnalyzer<'a> {
 
     /// 比较当前目标和先前来源。`document` 为技能入口文档。
     fn inspect(&mut self, document: &Path) -> Result<ImportAnalysis, InstallError> {
-        let (source, target, present) = inspect_destination(document, self.center)?;
-        if present {
-            return Ok(ImportAnalysis::Present(target));
-        }
+        let (folder, source) = skill_source(document)?;
+        let target = self.center.join(folder);
         let key =
             agent_slot(document).ok_or_else(|| io::Error::other("Skill folder has no name"))?;
         if let Some(previous) = self.planned.get(&key) {
@@ -82,8 +91,29 @@ impl<'a> ImportAnalyzer<'a> {
                 })
             };
         }
+        let analysis = match inspect_destination(document, self.center) {
+            Ok((_, target, true)) => ImportAnalysis::Present(target),
+            Ok((_, target, false)) => ImportAnalysis::New(target),
+            Err(InstallError::DestinationExists(target)) if self.overwrite => {
+                snapshot::capture(&target)?;
+                let has_document = crate::infrastructure::discovery::skill_entries(&target)?
+                    .into_iter()
+                    .collect::<io::Result<Vec<_>>>()?
+                    .iter()
+                    .any(|entry| {
+                        entry.file_name().eq_ignore_ascii_case("SKILL.md") && entry.path().is_file()
+                    });
+                if !has_document {
+                    return Err(
+                        io::Error::other("Replacement target is not a skill directory").into(),
+                    );
+                }
+                ImportAnalysis::Replace(target)
+            }
+            Err(error) => return Err(error),
+        };
         self.planned.insert(key, source);
-        Ok(ImportAnalysis::New(target))
+        Ok(analysis)
     }
 }
 
@@ -94,8 +124,13 @@ pub(super) fn inspect_destination(
 ) -> Result<(PathBuf, PathBuf, bool), InstallError> {
     let (folder, source) = skill_source(document)?;
     let target = center.join(folder);
+    let real_center = crate::infrastructure::paths::resolve_directory(center)?;
+    if real_center.starts_with(&source) || source.starts_with(&real_center) {
+        return Err(io::Error::other("Import source and repository must not overlap").into());
+    }
     match fs::symlink_metadata(&target) {
         Ok(metadata) => {
+            snapshot::capture(&target)?;
             return if metadata.is_dir() && same_contents(&source, &target)? {
                 Ok((source, target, true))
             } else {
@@ -104,9 +139,6 @@ pub(super) fn inspect_destination(
         }
         Err(error) if error.kind() == io::ErrorKind::NotFound => {}
         Err(error) => return Err(error.into()),
-    }
-    if center.starts_with(&source) {
-        return Err(io::Error::other("Repository must be outside the source skill folder").into());
     }
     Ok((source, target, false))
 }

@@ -2,7 +2,7 @@ use crate::{
     domain::catalog::ScanResult,
     infrastructure::{
         files::FileSkillRepository,
-        installation::{InstallError, InstallOutcome, copy_directory},
+        installation::{InstallError, InstallOutcome},
     },
 };
 use std::{
@@ -12,9 +12,11 @@ use std::{
 use tempfile::TempDir;
 
 mod analysis;
+mod snapshot;
 mod sources;
+mod transaction;
 pub use analysis::ImportAnalysis;
-use analysis::{ImportAnalyzer, inspect_destination};
+use analysis::ImportAnalyzer;
 
 /// 一份待导入来源及其已识别技能。
 pub struct PreparedPackage {
@@ -30,6 +32,12 @@ pub struct PreparedPackage {
 
 /// 一份待复制技能的摘要和入口文档路径。
 pub struct PreparedSkill {
+    /// 识别时的源目录内容，用于写入前核对。
+    source_snapshot: snapshot::Tree,
+    /// 识别时允许覆盖的目标内容。
+    target_snapshot: Option<snapshot::Tree>,
+    /// 识别时仓库根目录解析后的路径。
+    repository: PathBuf,
     /// 技能文档中的显示名称。
     pub name: String,
     /// 技能文档内容摘要。
@@ -98,16 +106,6 @@ fn prepare(path: &Path, analyzer: &mut ImportAnalyzer<'_>) -> PreparedPackage {
     scan_package(&root, name, Some(archive), analyzer)
 }
 
-/// 将已确认的技能复制到仓库。`document` 为入口文件，`center` 为仓库根目录。
-pub fn copy_to_repository(document: &Path, center: &Path) -> Result<InstallOutcome, InstallError> {
-    let (source, destination, present) = inspect_destination(document, center)?;
-    if present {
-        return Ok(InstallOutcome::AlreadyPresent(destination));
-    }
-    copy_directory(&source, &destination)?;
-    Ok(InstallOutcome::Added(destination))
-}
-
 /// 扫描技能并核对目标。`root` 为来源根目录，`name` 为包名，`archive` 持有解压目录，`analyzer` 为批次核对器。
 fn scan_package(
     root: &Path,
@@ -123,18 +121,50 @@ fn scan_package(
         scan = scan_sources(&sources.fallback);
     }
     warnings.extend(scan.warnings);
-    PreparedPackage {
-        name,
-        skills: scan
-            .skills
-            .into_iter()
-            .map(|skill| PreparedSkill {
+    let skills = scan
+        .skills
+        .into_iter()
+        .filter_map(|skill| {
+            let source_snapshot = match snapshot::capture(skill.path.parent()?) {
+                Ok(snapshot) => snapshot,
+                Err(error) => {
+                    warnings.push(format!("{}: {error}", skill.path.display()));
+                    return None;
+                }
+            };
+            let analysis = analyzer.analyze(&skill.path);
+            let target_snapshot = if let ImportAnalysis::Replace(target) = &analysis {
+                match snapshot::capture(target) {
+                    Ok(snapshot) => Some(snapshot),
+                    Err(error) => {
+                        warnings.push(format!("{}: {error}", target.display()));
+                        return None;
+                    }
+                }
+            } else {
+                None
+            };
+            Some(PreparedSkill {
                 name: skill.name,
                 hash: skill.hash,
-                analysis: analyzer.analyze(&skill.path),
                 document: skill.path,
+                analysis,
+                source_snapshot,
+                target_snapshot,
+                repository: match crate::infrastructure::paths::resolve_directory(analyzer.center())
+                {
+                    Ok(path) => path,
+                    Err(error) => {
+                        warnings.push(error.to_string());
+                        return None;
+                    }
+                },
             })
-            .collect(),
+        })
+        .collect();
+    PreparedPackage {
+        name,
+        skills,
         warnings,
         _archive: archive,
     }
@@ -209,9 +239,13 @@ fn is_zip(path: &Path) -> bool {
         .is_some_and(|extension| extension.eq_ignore_ascii_case("zip"))
 }
 
-/// 按导入顺序扫描来源并分析目标。`paths` 为目录或压缩包，`center` 为仓库根目录。
-pub fn prepare_packages(paths: Vec<PathBuf>, center: &Path) -> Vec<PreparedPackage> {
-    let mut analyzer = ImportAnalyzer::new(center);
+/// 按导入顺序扫描来源并分析目标。`paths` 为目录或压缩包，`center` 为仓库根目录，`overwrite` 表示允许覆盖同名技能。
+pub fn prepare_packages(
+    paths: Vec<PathBuf>,
+    center: &Path,
+    overwrite: bool,
+) -> Vec<PreparedPackage> {
+    let mut analyzer = ImportAnalyzer::new(center, overwrite);
     paths
         .into_iter()
         .map(|path| prepare(&path, &mut analyzer))
@@ -229,7 +263,7 @@ pub fn import_package(package: PreparedPackage, center: &Path) -> PackageResult 
             .skills
             .into_iter()
             .map(|skill| SkillResult {
-                result: copy_to_repository(&skill.document, center),
+                result: transaction::install(&skill, center),
                 skill,
             })
             .collect(),

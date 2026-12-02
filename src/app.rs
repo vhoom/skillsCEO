@@ -189,6 +189,8 @@ pub struct SkillsCeoApp {
     file_operation: Option<file_operations::FileOperation>,
     /// 待确认的技能导入批次。
     import_state: Option<import::ImportState>,
+    /// 下一批导入是否允许替换同名技能，默认关闭且不持久化。
+    import_overwrite: bool,
     /// 本次运行中的来源识别和导入记录。
     pub import_history: Vec<import::ImportRecord>,
     /// 正在等待界面空闲的拖放来源。
@@ -267,6 +269,7 @@ impl SkillsCeoApp {
             watch_changed_at: None,
             file_operation: None,
             import_state: None,
+            import_overwrite: false,
             import_history: Vec::new(),
             queued_import_paths: Vec::new(),
             pending_refresh: false,

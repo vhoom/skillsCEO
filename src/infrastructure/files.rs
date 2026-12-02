@@ -44,24 +44,14 @@ impl SkillRepository for FileSkillRepository<'_> {
 }
 
 impl FileSkillRepository<'_> {
-    /// 扫描导入目录并跳过插件子目录。`roots` 为已选择的技能根目录。
+    /// 严格校验导入目录并跳过插件子目录。`roots` 为已选择的技能根目录。
     pub(super) fn scan_import_sources(&self, roots: &[PathBuf]) -> ScanResult {
-        let metadata = super::paths::data_directory()
-            .and_then(|directory| super::manual_skills::ManualSkillStore::new(&directory).load());
-        let (metadata, warning) = match metadata {
-            Ok(metadata) => (metadata, None),
-            Err(error) => (
-                Default::default(),
-                Some(format!("manual-skills.json: {error}")),
-            ),
-        };
         let directories: Vec<_> = roots
             .iter()
             .map(|path| DirectoryEntry::from_path(path))
             .collect();
         let mut scan = CatalogScan {
             exclude_plugins: true,
-            manual_metadata: Some(&metadata),
             ..Default::default()
         };
         for directory in &directories {
@@ -74,7 +64,6 @@ impl FileSkillRepository<'_> {
         scan.result
             .skills
             .sort_by_cached_key(|skill| skill.name.to_lowercase());
-        scan.result.warnings.extend(warning);
         scan.result
     }
 
@@ -242,6 +231,12 @@ impl CatalogScan<'_> {
         let index = if let Some(&index) = self.files.get(&canonical) {
             index
         } else {
+            if self.exclude_plugins
+                && let Err(error) = validate_import_document(path)
+            {
+                self.warning(path, error);
+                return;
+            }
             let primary = if managed {
                 SkillSource::Repository
             } else {
@@ -371,8 +366,8 @@ fn read_skill(
     })
 }
 
-/// 解析技能入口的元数据。`markdown` 为完整原文。
-fn read_metadata(markdown: &str) -> Result<Frontmatter, String> {
+/// 提取并解析入口开头的 YAML 映射。`markdown` 为完整原文。
+fn read_header(markdown: &str) -> Result<serde_yaml::Value, String> {
     let normalized = markdown
         .trim_start_matches('\u{feff}')
         .replace("\r\n", "\n");
@@ -393,11 +388,33 @@ fn read_metadata(markdown: &str) -> Result<Frontmatter, String> {
     if !closed {
         return Err("unclosed YAML frontmatter".into());
     }
-    let metadata: Frontmatter = serde_yaml::from_str(&yaml).map_err(|error| error.to_string())?;
+    serde_yaml::from_str(&yaml).map_err(|error| error.to_string())
+}
+
+/// 解析技能入口的元数据。`markdown` 为完整原文。
+fn read_metadata(markdown: &str) -> Result<Frontmatter, String> {
+    let metadata: Frontmatter =
+        serde_yaml::from_value(read_header(markdown)?).map_err(|error| error.to_string())?;
     if metadata.name.trim().is_empty() {
         return Err("empty skill name".into());
     }
     Ok(metadata)
+}
+
+/// 校验导入入口的原始 frontmatter，禁止使用手动补全数据。`path` 为技能入口文档，返回原文字节摘要。
+pub(super) fn validate_import_document(path: &Path) -> Result<String, String> {
+    let markdown = fs::read_to_string(path).map_err(|error| error.to_string())?;
+    let header = read_header(&markdown)?;
+    for field in ["name", "description"] {
+        if !header
+            .get(field)
+            .and_then(serde_yaml::Value::as_str)
+            .is_some_and(|value| !value.trim().is_empty())
+        {
+            return Err(format!("{field} must be a non-empty YAML string"));
+        }
+    }
+    Ok(document_hash(markdown.as_bytes()))
 }
 
 /// 计算技能文档的 SHA-256。 `bytes` 为文件原始内容。

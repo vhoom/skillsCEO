@@ -13,10 +13,30 @@ use eframe::egui::{self, Align, RichText, Sense, Stroke};
 /// 绘制拖放导入页面。`app` 保存导入状态，`ui` 为页面，`frame` 为文件选择器父窗口。
 pub(super) fn render(app: &mut SkillsCeoApp, ui: &mut egui::Ui, frame: &eframe::Frame) {
     chrome::page_header(ui, app.text(Text::ImportSkills), |_| {});
+    let footer_height = 34.0;
+    let body_height = (ui.available_height() - footer_height).max(0.0);
     egui::ScrollArea::vertical()
         .id_salt("import_page")
+        .max_height(body_height)
         .auto_shrink([false, false])
         .show(ui, |ui| contents(app, ui, frame));
+    let spacer = (ui.available_height() - footer_height).max(0.0);
+    ui.add_space(spacer);
+    ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
+        let mut enabled = app.import_overwrite();
+        let label = app.text(Text::ImportOverwrite).to_owned();
+        let hint = app.text(Text::ImportOverwriteHint).to_owned();
+        if ui
+            .add_enabled(
+                app.import_stage().is_none() && !app.is_busy(),
+                egui::Checkbox::new(&mut enabled, label),
+            )
+            .on_hover_text(hint)
+            .changed()
+        {
+            app.set_import_overwrite(enabled);
+        }
+    });
 }
 
 /// 绘制来源选择和会话记录。`app` 为导入状态，`ui` 为滚动区域，`frame` 为文件选择器父窗口。
@@ -35,6 +55,7 @@ fn contents(app: &mut SkillsCeoApp, ui: &mut egui::Ui, frame: &eframe::Frame) {
         palette.surface
     };
     let mut browse = false;
+    let mut browse_folder = false;
     egui::Frame::new()
         .fill(fill)
         .stroke(stroke)
@@ -79,8 +100,24 @@ fn contents(app: &mut SkillsCeoApp, ui: &mut egui::Ui, frame: &eframe::Frame) {
                             });
                         }
                         None => {
-                            browse =
-                                widgets::primary(ui, app.text(Text::ImportBrowseZip)).clicked();
+                            ui.add_enabled_ui(!app.is_busy(), |ui| {
+                                ui.horizontal(|ui| {
+                                    let group_width =
+                                        widgets::button_width(ui, app.text(Text::ImportBrowseZip))
+                                            + widgets::button_width(
+                                                ui,
+                                                app.text(Text::ImportBrowseFolder),
+                                            )
+                                            + ui.spacing().item_spacing.x;
+                                    ui.add_space(
+                                        ((ui.available_width() - group_width) / 2.0).max(0.0),
+                                    );
+                                    browse = widgets::primary(ui, app.text(Text::ImportBrowseZip))
+                                        .clicked();
+                                    browse_folder =
+                                        ui.button(app.text(Text::ImportBrowseFolder)).clicked();
+                                });
+                            });
                             ui.weak(app.text(Text::ImportConfirmHint));
                         }
                     }
@@ -93,6 +130,14 @@ fn contents(app: &mut SkillsCeoApp, ui: &mut egui::Ui, frame: &eframe::Frame) {
             .set_parent(frame)
             .add_filter("ZIP archives", &["zip"])
             .pick_files()
+    {
+        app.prepare_import(paths, ui.ctx());
+    }
+    if browse_folder
+        && let Some(paths) = rfd::FileDialog::new()
+            .set_title(app.text(Text::ImportBrowseFolder))
+            .set_parent(frame)
+            .pick_folders()
     {
         app.prepare_import(paths, ui.ctx());
     }
@@ -159,6 +204,15 @@ fn history(app: &mut SkillsCeoApp, ui: &mut egui::Ui) {
                                     path.display()
                                 ),
                                 false,
+                            ),
+                            ImportAnalysis::Replace(path) => (
+                                Text::ImportWillReplace,
+                                format!(
+                                    "{}: {}",
+                                    app.text(Text::ImportTargetDirectory),
+                                    path.display()
+                                ),
+                                true,
                             ),
                             ImportAnalysis::Conflict { target, previous } => {
                                 let mut detail = format!(
