@@ -132,21 +132,58 @@ fn history(app: &mut SkillsCeoApp, ui: &mut egui::Ui) {
                             )
                             .on_hover_text(&skill.hash);
                         });
+                        ui.add(
+                            egui::Label::new(format!(
+                                "{}: {}",
+                                app.text(Text::ImportSourceDirectory),
+                                skill.source.display()
+                            ))
+                            .wrap()
+                            .selectable(true),
+                        );
                         let (label, detail, error) = match &skill.analysis {
-                            ImportAnalysis::New(path) => {
-                                (Text::ImportWillAdd, path.display().to_string(), false)
-                            }
-                            ImportAnalysis::Present(path) => (
-                                Text::ImportAlreadyPresent,
-                                path.display().to_string(),
+                            ImportAnalysis::New(path) => (
+                                Text::ImportWillAdd,
+                                format!(
+                                    "{}: {}",
+                                    app.text(Text::ImportTargetDirectory),
+                                    path.display()
+                                ),
                                 false,
                             ),
-                            ImportAnalysis::Conflict(path) => {
-                                (Text::ImportConflict, path.display().to_string(), true)
+                            ImportAnalysis::Present(path) => (
+                                Text::ImportAlreadyPresent,
+                                format!(
+                                    "{}: {}",
+                                    app.text(Text::ImportTargetDirectory),
+                                    path.display()
+                                ),
+                                false,
+                            ),
+                            ImportAnalysis::Conflict { target, previous } => {
+                                let mut detail = format!(
+                                    "{}: {}",
+                                    app.text(Text::ImportTargetDirectory),
+                                    target.display()
+                                );
+                                if let Some(previous) = previous {
+                                    detail.push_str(&format!(
+                                        " · {}: {}",
+                                        app.text(Text::ImportConflictingSource),
+                                        previous.display()
+                                    ));
+                                }
+                                (Text::ImportConflict, detail, true)
                             }
-                            ImportAnalysis::Failed(reason) => {
-                                (Text::ImportAnalysisFailed, reason.clone(), true)
-                            }
+                            ImportAnalysis::Failed { reason, target } => (
+                                Text::ImportAnalysisFailed,
+                                format!(
+                                    "{}: {} · {reason}",
+                                    app.text(Text::ImportTargetDirectory),
+                                    target.display()
+                                ),
+                                true,
+                            ),
                         };
                         let text = format!("{} · {detail}", app.text(label));
                         let color = if error {

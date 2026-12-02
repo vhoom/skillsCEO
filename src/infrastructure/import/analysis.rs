@@ -14,9 +14,19 @@ pub enum ImportAnalysis {
     /// 仓库或本批次中已有相同目录内容。
     Present(PathBuf),
     /// 同名目标的目录内容不同。
-    Conflict(PathBuf),
+    Conflict {
+        /// 仓库中的冲突目标。
+        target: PathBuf,
+        /// 本批次已占用同名目标的来源目录。
+        previous: Option<PathBuf>,
+    },
     /// 无法核对的具体原因。
-    Failed(String),
+    Failed {
+        /// 分析失败原因。
+        reason: String,
+        /// 预计写入的目标目录。
+        target: PathBuf,
+    },
 }
 
 /// 按导入顺序核对仓库及本批次的同名目标。
@@ -38,8 +48,19 @@ impl<'a> ImportAnalyzer<'a> {
     pub(super) fn analyze(&mut self, document: &Path) -> ImportAnalysis {
         match self.inspect(document) {
             Ok(analysis) => analysis,
-            Err(InstallError::DestinationExists(path)) => ImportAnalysis::Conflict(path),
-            Err(error) => ImportAnalysis::Failed(error.to_string()),
+            Err(InstallError::DestinationExists(target)) => ImportAnalysis::Conflict {
+                target,
+                previous: None,
+            },
+            Err(error) => ImportAnalysis::Failed {
+                reason: error.to_string(),
+                target: self.center.join(
+                    document
+                        .parent()
+                        .and_then(Path::file_name)
+                        .unwrap_or_default(),
+                ),
+            },
         }
     }
 
@@ -55,7 +76,10 @@ impl<'a> ImportAnalyzer<'a> {
             return if same_contents(&source, previous)? {
                 Ok(ImportAnalysis::Present(target))
             } else {
-                Err(InstallError::DestinationExists(target))
+                Ok(ImportAnalysis::Conflict {
+                    target,
+                    previous: Some(previous.clone()),
+                })
             };
         }
         self.planned.insert(key, source);

@@ -44,6 +44,40 @@ impl SkillRepository for FileSkillRepository<'_> {
 }
 
 impl FileSkillRepository<'_> {
+    /// 扫描导入目录并跳过插件子目录。`roots` 为已选择的技能根目录。
+    pub(super) fn scan_import_sources(&self, roots: &[PathBuf]) -> ScanResult {
+        let metadata = super::paths::data_directory()
+            .and_then(|directory| super::manual_skills::ManualSkillStore::new(&directory).load());
+        let (metadata, warning) = match metadata {
+            Ok(metadata) => (metadata, None),
+            Err(error) => (
+                Default::default(),
+                Some(format!("manual-skills.json: {error}")),
+            ),
+        };
+        let directories: Vec<_> = roots
+            .iter()
+            .map(|path| DirectoryEntry::from_path(path))
+            .collect();
+        let mut scan = CatalogScan {
+            exclude_plugins: true,
+            manual_metadata: Some(&metadata),
+            ..Default::default()
+        };
+        for directory in &directories {
+            scan.directory(
+                Path::new(&directory.path),
+                &directory.name,
+                &DirectoryKind::Normal,
+            );
+        }
+        scan.result
+            .skills
+            .sort_by_cached_key(|skill| skill.name.to_lowercase());
+        scan.result.warnings.extend(warning);
+        scan.result
+    }
+
     /// 按指定手动信息扫描。`directories` 为来源，`metadata` 为按内容摘要登记的信息。
     pub fn scan_with_metadata(
         &self,
@@ -75,6 +109,8 @@ impl FileSkillRepository<'_> {
 
 #[derive(Default)]
 struct CatalogScan<'a> {
+    /// 是否跳过插件子目录。
+    exclude_plugins: bool,
     center: Option<&'a Path>,
     center_entry: Option<&'a Path>,
     visited_paths: HashSet<PathBuf>,
@@ -151,6 +187,9 @@ impl CatalogScan<'_> {
                 }
             };
             if file_type.is_dir()
+                && !(self.exclude_plugins
+                    && (entry.file_name().eq_ignore_ascii_case("plugins")
+                        || entry.file_name().eq_ignore_ascii_case("plugin")))
                 && !entry
                     .file_name()
                     .to_string_lossy()

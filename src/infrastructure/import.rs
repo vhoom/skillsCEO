@@ -1,5 +1,5 @@
 use crate::{
-    domain::{catalog::SkillRepository, directory::DirectoryEntry},
+    domain::catalog::ScanResult,
     infrastructure::{
         files::FileSkillRepository,
         installation::{InstallError, InstallOutcome, copy_directory},
@@ -12,6 +12,7 @@ use std::{
 use tempfile::TempDir;
 
 mod analysis;
+mod sources;
 pub use analysis::ImportAnalysis;
 use analysis::{ImportAnalyzer, inspect_destination};
 
@@ -114,7 +115,14 @@ fn scan_package(
     archive: Option<TempDir>,
     analyzer: &mut ImportAnalyzer<'_>,
 ) -> PreparedPackage {
-    let scan = FileSkillRepository { center: None }.scan(&[DirectoryEntry::from_path(root)]);
+    let mut warnings = Vec::new();
+    let sources = sources::select(root, &mut warnings);
+    let mut scan = scan_sources(&sources.primary);
+    if scan.skills.is_empty() {
+        warnings.extend(scan.warnings);
+        scan = scan_sources(&sources.fallback);
+    }
+    warnings.extend(scan.warnings);
     PreparedPackage {
         name,
         skills: scan
@@ -127,9 +135,14 @@ fn scan_package(
                 document: skill.path,
             })
             .collect(),
-        warnings: scan.warnings,
+        warnings,
         _archive: archive,
     }
+}
+
+/// 扫描选定来源并排除嵌套插件目录。`roots` 为技能来源根目录。
+fn scan_sources(roots: &[PathBuf]) -> ScanResult {
+    FileSkillRepository { center: None }.scan_import_sources(roots)
 }
 
 /// 单个压缩包允许的条目数。

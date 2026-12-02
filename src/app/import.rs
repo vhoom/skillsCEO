@@ -32,6 +32,8 @@ pub struct RecognitionRecord {
 
 /// 导入记录中的技能内容标识。
 pub struct RecognizedSkill {
+    /// 技能入口所在的源目录。
+    pub source: PathBuf,
     /// 文档中的技能名称。
     pub name: String,
     /// 完整文档原始字节的 SHA-256。
@@ -159,6 +161,11 @@ impl SkillsCeoApp {
                                 .skills
                                 .iter()
                                 .map(|skill| RecognizedSkill {
+                                    source: skill
+                                        .document
+                                        .parent()
+                                        .unwrap_or(&skill.document)
+                                        .to_owned(),
                                     name: skill.name.clone(),
                                     hash: skill.hash.clone(),
                                     analysis: skill.analysis.clone(),
@@ -321,9 +328,15 @@ impl SkillsCeoApp {
             for item in &package.skills {
                 if let Err(error) = &item.result {
                     message.push_str(&format!(
-                        "\n{} · {}",
+                        "\n{} · {} · {}: {}",
                         item.skill.name,
-                        self.install_error(error)
+                        self.install_error(error),
+                        self.text(Text::ImportSourceDirectory),
+                        item.skill
+                            .document
+                            .parent()
+                            .unwrap_or(&item.skill.document)
+                            .display()
                     ));
                 }
             }
