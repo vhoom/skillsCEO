@@ -2,8 +2,8 @@ name: Multi-platform Builds 2
 
 on:
   push:
-    branches:
-      - main
+    tags:
+      - 'v*'
   workflow_dispatch:
     inputs:
       configuration:
@@ -61,12 +61,12 @@ jobs:
             bin: SkillsCEO
 
           # ==================== macOS ======================
-          - os: macos-13
+          - os: macos-15-intel
             target: x86_64-apple-darwin
             platform: macos-x64
             bin: SkillsCEO
 
-          - os: macos-14
+          - os: macos-15
             target: aarch64-apple-darwin
             platform: macos-arm64
             bin: SkillsCEO
