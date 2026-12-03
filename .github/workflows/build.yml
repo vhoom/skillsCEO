@@ -1,4 +1,4 @@
-
+```yaml
 name: Multi-platform Builds 2
 
 on:
@@ -31,9 +31,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-
           # ==================== Windows ====================
-
           - os: windows-2022
             target: x86_64-pc-windows-msvc
             platform: windows-x64
@@ -53,7 +51,6 @@ jobs:
             bin: SkillsCEO.exe
 
           # ==================== Linux ======================
-
           - os: ubuntu-22.04
             target: x86_64-unknown-linux-gnu
             platform: linux-x64
@@ -65,7 +62,6 @@ jobs:
             bin: SkillsCEO
 
           # ==================== macOS ======================
-
           - os: macos-13
             target: x86_64-apple-darwin
             platform: macos-x64
@@ -79,7 +75,6 @@ jobs:
     runs-on: ${{ matrix.os }}
 
     steps:
-
       # 1. Checkout
       - name: Checkout
         uses: actions/checkout@v6
@@ -116,7 +111,6 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y gcc-aarch64-linux-gnu
-
           echo "CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER=aarch64-linux-gnu-gcc" >> "$GITHUB_ENV"
 
       # 6. Build Windows
@@ -147,7 +141,7 @@ jobs:
             cargo build --target "$BUILD_TARGET"
           fi
 
-      # 9. Build macOS
+      # 8. Build macOS
       - name: Build macOS
         if: runner.os == 'macOS'
         shell: bash
@@ -161,7 +155,7 @@ jobs:
             cargo build --target "$BUILD_TARGET"
           fi
 
-      # 10. Upload binary
+      # 9. Upload binary
       - name: Upload binary
         uses: actions/upload-artifact@v6
         with:
@@ -170,3 +164,4 @@ jobs:
           if-no-files-found: error
           compression-level: 6
           overwrite: true
+```
