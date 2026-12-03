@@ -64,6 +64,18 @@ jobs:
             platform: linux-arm64
             bin: SkillsCEO
 
+          # ==================== macOS ======================
+
+          - os: macos-13
+            target: x86_64-apple-darwin
+            platform: macos-x64
+            bin: SkillsCEO
+
+          - os: macos-14
+            target: aarch64-apple-darwin
+            platform: macos-arm64
+            bin: SkillsCEO
+
     runs-on: ${{ matrix.os }}
 
     steps:
@@ -135,7 +147,21 @@ jobs:
             cargo build --target "$BUILD_TARGET"
           fi
 
-      # 8. Upload binary
+      # 9. Build macOS
+      - name: Build macOS
+        if: runner.os == 'macOS'
+        shell: bash
+        env:
+          BUILD_TARGET: ${{ matrix.target }}
+          BUILD_CONFIGURATION: ${{ env.CONFIGURATION }}
+        run: |
+          if [ "$BUILD_CONFIGURATION" = "Release" ]; then
+            cargo build --release --target "$BUILD_TARGET"
+          else
+            cargo build --target "$BUILD_TARGET"
+          fi
+
+      # 10. Upload binary
       - name: Upload binary
         uses: actions/upload-artifact@v6
         with:
