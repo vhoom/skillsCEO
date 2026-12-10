@@ -210,7 +210,7 @@ impl SkillsCeoApp {
         );
         for (path, error) in &report.errors {
             let reason = match error {
-                AgentError::Add(error) => self.install_error(error),
+                AgentError::Add(error) => self.install_error(error, Text::SkillAddFailed),
                 AgentError::Remove(error) => self.removal_error_message(error),
                 AgentError::Target(reason) => self.text(*reason).into(),
             };

@@ -4,7 +4,7 @@
 
 <h1 align="center">SkillsCEO</h1>
 
-<p align="center">A desktop tool for managing AI skills, prompts, and project instructions locally</p>
+<p align="center">A desktop tool for managing AI skills and prompts locally</p>
 
 <p align="center">
   <a href="README.md">简体中文</a> ·
@@ -23,7 +23,7 @@
 
 ---
 
-SkillsCEO is built with Rust and eframe / egui. It brings every agent's `SKILL.md` files into one view, lets you organize skills with favorites, tags, and skill groups, and adds skills to agents or projects. Prompts are stored as local TXT files that you can edit, search, and reuse as templates.
+SkillsCEO is built with Rust and eframe / egui. It brings every agent's `SKILL.md` files into one view, lets you organize skills with favorites, tags, and skill groups, and lets you apply skills to agents or copy them to a folder. Prompts are stored as local TXT files that you can edit, search, and reuse as templates.
 
 ## Features
 
@@ -36,7 +36,7 @@ SkillsCEO is built with Rust and eframe / egui. It brings every agent's `SKILL.m
 | Duplicates and cleanup | Finds duplicate locations by document content hash, shows copies and links, and deletes after confirmation |
 | Skill import | Drop skill folders or ZIP files, preview, import into the skill center, and group automatically by source |
 | Manual recognition | Registers a name and description for malformed skill documents and shows the original content |
-| Projects | Registers or creates project folders, adds skills, and reads, creates, and edits the project `AGENTS.md` |
+| Quick copy | Copies one or more complete skill directories to a folder you choose |
 | Prompts and templates | Browses and edits TXT files, searches, sorts, copies text, and saves frequent prompts as templates |
 | Appearance and language | Light, dark, or system theme; switch instantly between 简体中文 and English |
 
@@ -110,15 +110,15 @@ Skill instructions.
 
 ### 2. Browse and organize skills
 
-Search the skill library and combine filters for source, group, tag, and favorites. The status bar has Select all and Invert selection; with several skills selected you can set tags or add them to groups, projects, or agents in one step.
+Search the skill library and combine filters for source, group, tag, and favorites. Use Select all or Invert selection in the status bar. With several skills selected, you can set tags, add them to groups, manage their agent installations, or copy them to a folder in one step.
 
 Click a skill name to view its document and path. The group header lets you edit the group, apply or unapply its skills for an agent, copy them to a folder, or remove the group. [Library and organization](docs/02-library-collections.md)
 
-### 3. Add to an agent or project
+### 3. Apply to an agent or copy to a folder
 
 Agent actions default to "Create directory link". Skills inside the skill center are linked; skills in ordinary source directories are copied as complete directories. On Windows links are directory junctions; on macOS / Linux they are directory symlinks.
 
-"Add to project" copies the full skill directory, including scripts and resources, into `<project>/skills/`. The project details area manages project skills and the `AGENTS.md` in the project root. [Agents and projects](docs/03-installation-projects.md)
+Click **Quick copy** on a skill card or in the batch toolbar and choose a destination folder. Each skill is copied into its own directory under that folder, including scripts and resources. [Agent installation and quick copy](docs/03-installation-copy.md)
 
 ### 4. Import and central management
 
@@ -154,7 +154,7 @@ The build mode decides the directory. The About page shows the actual settings f
 
 ```text
 .skillceo/
-├── preferences.json       settings, favorites, tags, groups, and projects
+├── preferences.json       settings, favorites, tags, and groups
 ├── skill-index.json       skill name and location index
 ├── skills-center/skills/  centrally managed skills
 ├── prompts/               prompt TXT files
@@ -202,7 +202,7 @@ The detailed documentation is in Chinese.
 | --- | --- |
 | [Startup, settings, and data](docs/01-startup-settings-data.md) | Default directories, configuration, language, theme, and data storage |
 | [Library, filters, and organization](docs/02-library-collections.md) | Scanning, search, favorites, tags, groups, and batch selection |
-| [Installation and projects](docs/03-installation-projects.md) | Agent installation, copy, link, projects, and AGENTS.md |
+| [Agent installation and quick copy](docs/03-installation-copy.md) | Agent installations, directory links, folder copies, and name conflicts |
 | [Automatic management](docs/04-managed-directories.md) | Auto-management, copy collection, and directory junctions |
 | [Duplicates and deletion](docs/05-duplicates-removal.md) | Duplicate locations, single deletion, and junction cleanup |
 | [Prompts and templates](docs/06-prompts-templates.md) | TXT editing, templates, drafts, and saving |

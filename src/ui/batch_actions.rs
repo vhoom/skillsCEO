@@ -1,23 +1,13 @@
-use super::{
-    collection_menu::{self, Target},
-    widgets,
-};
+use super::{collection_menu, quick_copy, widgets};
 use crate::{
     app::{CollectionKind, SkillsCeoApp},
     domain::locale::Text,
 };
 use eframe::egui;
 
-const MENUS: [(Text, Option<Target>); 4] = [
-    (
-        Text::BatchTags,
-        Some(Target::Collection(CollectionKind::Tag)),
-    ),
-    (
-        Text::BatchGroups,
-        Some(Target::Collection(CollectionKind::Group)),
-    ),
-    (Text::BatchProjects, Some(Target::Project)),
+const MENUS: [(Text, Option<CollectionKind>); 3] = [
+    (Text::BatchTags, Some(CollectionKind::Tag)),
+    (Text::BatchGroups, Some(CollectionKind::Group)),
     (Text::BatchAgent, None),
 ];
 
@@ -26,8 +16,8 @@ fn menu_width(ui: &egui::Ui, label: &str) -> f32 {
     (widgets::button_width(ui, label) + ui.spacing().icon_spacing + ui.spacing().icon_width).ceil()
 }
 
-/// 绘制可自动换行的批量操作。`app` 为选择和目标集合，`ui` 为工具栏。
-pub(super) fn toolbar(app: &mut SkillsCeoApp, ui: &mut egui::Ui) {
+/// 绘制可自动换行的批量操作。`app` 为选择和目标集合，`ui` 为工具栏，`frame` 为目录选择器父窗口。
+pub(super) fn toolbar(app: &mut SkillsCeoApp, ui: &mut egui::Ui, frame: &eframe::Frame) {
     if app.duplicate_view.is_some() {
         let enabled = !app.is_scanning()
             && !app.is_file_operation_running()
@@ -54,11 +44,13 @@ pub(super) fn toolbar(app: &mut SkillsCeoApp, ui: &mut egui::Ui) {
     {
         app.move_selected_to_repository(ui.ctx());
     }
-    if ui
-        .add_enabled(enabled, egui::Button::new(app.text(Text::BatchDelete)))
-        .clicked()
-    {
-        app.delete_selected_skills();
+    if let Some(root) = quick_copy::button(ui, frame, app.preferences.locale, enabled) {
+        let documents = app
+            .selected_skills()
+            .iter()
+            .map(|skill| skill.path.clone())
+            .collect();
+        app.copy_to_folder(root, documents, ui.ctx());
     }
     for (label, kind) in MENUS {
         let width = menu_width(ui, app.text(label));
@@ -71,24 +63,15 @@ pub(super) fn toolbar(app: &mut SkillsCeoApp, ui: &mut egui::Ui) {
             .truncate()
             .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
             .show_ui(ui, |ui| match kind {
-                Some(Target::Collection(kind)) => collection_targets(app, ui, kind),
-                Some(Target::Project) => {
-                    if let Some(index) = collection_menu::project_targets(
-                        ui,
-                        &app.preferences.projects,
-                        app.preferences.locale,
-                        !app.is_busy(),
-                    ) {
-                        let documents = app
-                            .selected_skills()
-                            .iter()
-                            .map(|skill| skill.path.clone())
-                            .collect();
-                        app.add_to_project(index, documents, ui.ctx());
-                    }
-                }
+                Some(kind) => collection_targets(app, ui, kind),
                 None => agent_targets(app, ui),
             });
+    }
+    if ui
+        .add_enabled(enabled, egui::Button::new(app.text(Text::BatchDelete)))
+        .clicked()
+    {
+        app.delete_selected_skills();
     }
 }
 

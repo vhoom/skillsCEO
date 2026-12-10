@@ -9,11 +9,10 @@ use crate::{
 use eframe::egui::{self, Align2, RichText, Stroke};
 
 const HEIGHT: f32 = 60.0;
-const DESTINATIONS: [(Page, &str, Text); 4] = [
+const DESTINATIONS: [(Page, &str, Text); 3] = [
     (Page::Library, "nav_library", Text::Library),
     (Page::Groups, "nav_groups", Text::Groups),
     (Page::Prompts, "nav_prompts", Text::Prompts),
-    (Page::Projects, "nav_projects", Text::Projects),
 ];
 
 /// 绘制主导航。`app` 保存当前页面，`context` 提供窗口尺寸和主题。
@@ -96,10 +95,6 @@ fn open(app: &mut SkillsCeoApp, page: Page, context: &egui::Context) {
     app.page = page;
     if page == Page::Prompts {
         app.open_prompts();
-    }
-    if page == Page::Projects && !app.preferences.projects.is_empty() {
-        let index = app.selected_project_index().unwrap_or(0);
-        app.select_project(index, context);
     }
     app.dialog = None;
 }

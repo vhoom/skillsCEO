@@ -1,6 +1,7 @@
 use super::{
     agent_button,
-    collection_menu::{self, AgentSelection, Target},
+    collection_menu::{self, AgentSelection},
+    quick_copy,
     theme::{Palette, metrics},
     widgets,
 };
@@ -14,10 +15,9 @@ use crate::{
 use eframe::egui;
 
 const GAP: f32 = 6.0;
-const MENUS: [(Text, Target); 3] = [
-    (Text::AddGroup, Target::Collection(CollectionKind::Group)),
-    (Text::SetTags, Target::Collection(CollectionKind::Tag)),
-    (Text::AddProject, Target::Project),
+const MENUS: [(Text, CollectionKind); 2] = [
+    (Text::AddGroup, CollectionKind::Group),
+    (Text::SetTags, CollectionKind::Tag),
 ];
 
 /// 标题、两行摘要与底部工具栏的固定高度。
@@ -53,12 +53,13 @@ impl ActionLayout {
         }
     }
 
-    /// 绘制关联菜单、Agent 目标及独立的删除入口。`app` 接收操作，`ui` 为卡片，`skill` 为技能。
+    /// 绘制技能操作栏。`app` 接收操作，`ui` 为卡片，`skill` 为技能，`frame` 为目录选择器父窗口。
     pub(super) fn footer(
         &self,
         app: &mut SkillsCeoApp,
         ui: &mut egui::Ui,
         skill: &Skill,
+        frame: &eframe::Frame,
     ) -> Option<egui::Rect> {
         let locale = app.preferences.locale;
         let enabled = !app.is_busy();
@@ -76,6 +77,9 @@ impl ActionLayout {
                         {
                             expanded = Some(rect);
                         }
+                    }
+                    if let Some(root) = quick_copy::button(ui, frame, locale, enabled) {
+                        app.copy_to_folder(root, vec![skill.path.clone()], ui.ctx());
                     }
                     if !self.agent_widths.is_empty() {
                         ui.separator();

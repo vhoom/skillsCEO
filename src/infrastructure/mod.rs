@@ -13,7 +13,6 @@ pub mod management;
 pub mod manual_skills;
 pub mod paths;
 pub mod preferences;
-pub mod project;
 pub mod prompts;
 pub mod removal;
 pub mod skill_index;

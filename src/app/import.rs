@@ -341,7 +341,7 @@ impl SkillsCeoApp {
                     message.push_str(&format!(
                         "\n{} · {} · {}: {}",
                         item.skill.name,
-                        self.install_error(error),
+                        self.install_error(error, Text::SkillAddFailed),
                         self.text(Text::ImportSourceDirectory),
                         item.skill
                             .document

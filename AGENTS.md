@@ -2,7 +2,7 @@
 
 ## 规则
 
-1.自己管理git,不要总剩没管理的文件.
+1.git fetch,git branch <> oringin main,然后根据修改命名分支并自己管理git,
 2.减少与功能无关的杂字描述
 3.不要让当前功能代码与旧的重叠堆积,保持解耦
 4.能用几条api解决的就不要堆砌不相关的代码;经常复用的,有独立功能的单独封装,用固定的参数暴露,保持内部与外界没有任何关心.
@@ -11,11 +11,11 @@
 7.当前产品未进行首次发布,不需要处理新旧兼容问题.
 8.开发ui类遇到涉及一些功能统一用空函数占位不实现
 9.第三方skills仅可使用项目根目录下的skills/
-10.默认每次改完构建debug程序,使用 cargo build 相关.并清理旧产物废物
+10.默认每次改完一批执行./script/构建脚本 .并清理旧产物废物
 
 ## 项目
 
-SkillsCEO：本地管理 SKILL.md 技能、提示词和项目 AGENTS.md 的桌面程序。Rust 2024，eframe/egui 0.33。
+SkillsCEO：本地管理 SKILL.md 技能和提示词的桌面程序，支持向 Agent 应用技能和快速复制技能目录。Rust 2024，eframe/egui 0.33。
 
 ## 命令
 
@@ -49,3 +49,17 @@ Debug 数据目录为项目根 `.skillceo/`，Release 为用户主目录 `.skill
 ## 文档
 
 功能说明在 `docs/`，入口为 `docs/README.md`。改变行为时同步更新对应文档。
+
+<!-- AUTO-GENERATED-SKILLS-INDEX:START -->
+## Available Skills
+
+> 以下内容由脚本自动生成，请勿手动修改此区域。
+你将根据用户的需求，选择合适的技能来完成任务，并且在docs/used/下记录关键信息与记忆。
+技能总数：1
+
+### ui-ux-pro-max
+
+- Description: UI/UX 设计智能。67 种样式、96 种配色方案、57 组字体搭配、25 种图表、13 种组件栈（React、Next.js、Vue、Svelte、SwiftUI、React Native、Flutter、Tailwind、shadcn/ui）。功能：规划、构建、创建、设计、实现、评审、修复、优化、增强、重构、检查 UI/UX 代码。项目类型：网站、首页、仪表盘、管理后台、电商、SaaS 应用、作品集、博客、移动应用、.html、.tsx、.vue、.svelte。元素：按钮、模态框、导航栏、侧边栏、卡片、表格、表单、图表。样式：玻璃磨砂、黏土磨砂、极简主义、粗犷主义、神经风、Bento 网格、深色模式、响应式设计、拟物风、扁平化设计。主题：配色方案、可访问性、动画、布局、排版、字体搭配、间距、悬停效果、阴影、渐变。集成：shadcn/ui MCP，用于组件搜索和示例。
+- Path: `skills/ui-ux-pro-max/SKILL.md`
+
+<!-- AUTO-GENERATED-SKILLS-INDEX:END -->

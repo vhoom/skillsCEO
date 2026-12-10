@@ -25,8 +25,6 @@ pub struct PreviewCapture {
     directory: PathBuf,
     /// 是否为标签管理预览注入了临时标签。
     demo_tags_added: bool,
-    /// 项目画面使用的隔离临时目录。
-    project_fixture: Option<tempfile::TempDir>,
     /// 手动导入画面使用的异常入口目录。
     malformed_fixture: Option<tempfile::TempDir>,
 }
@@ -53,9 +51,9 @@ const SCENES: [&str; 35] = [
     "18-rename-agent-name-en",
     "19-agent-name-required-zh",
     "20-duplicate-skills-zh",
-    "21-project-skills-zh",
-    "22-project-instructions-editor-zh",
-    "23-project-skill-removal-zh",
+    "21-quick-copy-zh",
+    "22-batch-quick-copy-zh",
+    "23-batch-quick-copy-narrow-en",
     "24-malformed-warnings-zh",
     "25-manual-import-zh",
     "26-manual-import-dark-en",
@@ -81,7 +79,6 @@ impl PreviewCapture {
                 requested: false,
                 directory: directory.join("previews"),
                 demo_tags_added: false,
-                project_fixture: None,
                 malformed_fixture: None,
             })
     }
@@ -119,11 +116,14 @@ impl PreviewCapture {
             context.send_viewport_cmd(egui::ViewportCommand::Close);
             return;
         }
-        let english = matches!(self.scene, 1 | 3 | 4 | 13 | 14 | 17 | 25 | 28 | 30 | 34);
+        let english = matches!(
+            self.scene,
+            1 | 3 | 4 | 13 | 14 | 17 | 22 | 25 | 28 | 30 | 34
+        );
         let dark = if self.scene == 6 {
             context.system_theme().unwrap_or(egui::Theme::Light) == egui::Theme::Dark
         } else {
-            matches!(self.scene, 1 | 3 | 13 | 17 | 25 | 28 | 30 | 34)
+            matches!(self.scene, 1 | 3 | 13 | 17 | 22 | 25 | 28 | 30 | 34)
         };
         app.preferences.locale = if english { Locale::EnUs } else { Locale::ZhCn };
         app.preferences.theme = if self.scene == 6 {
@@ -142,12 +142,8 @@ impl PreviewCapture {
             Page::Import
         } else if matches!(self.scene, 27 | 28) {
             Page::Groups
-        } else if self.scene >= 24 {
+        } else if matches!(self.scene, 24..=26) {
             Page::ManualImport
-        } else if self.scene == 23 {
-            Page::Library
-        } else if self.scene >= 20 {
-            Page::Projects
         } else if matches!(
             self.scene,
             2 | 3 | 6 | 8 | 9 | 11 | 12 | 13 | 14 | 15 | 16 | 17 | 18
@@ -163,6 +159,13 @@ impl PreviewCapture {
             _ => SettingsPage::General,
         };
         if self.settled_frames == 0 {
+            if matches!(self.scene, 20..=22) {
+                app.clear_filters();
+                if self.scene != 20 {
+                    app.selected_paths
+                        .extend(app.skills.iter().take(2).map(|skill| skill.path.clone()));
+                }
+            }
             if matches!(self.scene, 31 | 33 | 34) {
                 app.open_prompts();
             }
@@ -236,16 +239,12 @@ impl PreviewCapture {
                 None
             };
             context.send_viewport_cmd(egui::ViewportCommand::InnerSize(
-                if matches!(self.scene, 4 | 14 | 26 | 34) {
+                if matches!(self.scene, 4 | 14 | 22 | 26 | 34) {
                     egui::Vec2::from(window::MIN_SIZE)
                 } else {
                     egui::Vec2::from(window::DEFAULT_SIZE)
                 },
             ));
-        }
-        if !self.prepare_project_scene(app, context) {
-            context.request_repaint();
-            return;
         }
         if !self.prepare_manual_scene(app, context) {
             context.request_repaint();
@@ -255,7 +254,7 @@ impl PreviewCapture {
             self.settled_frames += 1;
         }
         if self.settled_frames >= 8 && !self.requested {
-            let size = if matches!(self.scene, 4 | 14 | 26 | 34) {
+            let size = if matches!(self.scene, 4 | 14 | 22 | 26 | 34) {
                 window::MIN_SIZE
             } else {
                 window::DEFAULT_SIZE
@@ -274,71 +273,6 @@ impl PreviewCapture {
             self.requested = true;
         }
         context.request_repaint();
-    }
-
-    /// 准备隔离的项目预览并等待详情加载。`app` 为应用，`context` 为窗口上下文。
-    fn prepare_project_scene(&mut self, app: &mut SkillsCeoApp, context: &egui::Context) -> bool {
-        if !(20..23).contains(&self.scene) {
-            return true;
-        }
-        if self.project_fixture.is_none() {
-            let prepared = (|| -> std::io::Result<tempfile::TempDir> {
-                let directory = tempfile::tempdir()?;
-                let skill = directory.path().join("skills").join("project-writing");
-                std::fs::create_dir_all(&skill)?;
-                std::fs::write(
-                    skill.join("SKILL.md"),
-                    "---\nname: 项目写作\ndescription: 项目使用的本地技能\n---\n# 写作\n",
-                )?;
-                std::fs::write(
-                    directory.path().join("AGENTS.md"),
-                    "# 项目指令\n\n使用中文沟通。\n修改后构建 Debug 程序。\n",
-                )?;
-                Ok(directory)
-            })();
-            let directory = match prepared {
-                Ok(directory) => directory,
-                Err(error) => {
-                    eprintln!("Project preview failed: {error}");
-                    context.send_viewport_cmd(egui::ViewportCommand::Close);
-                    return false;
-                }
-            };
-            let index = app.preferences.projects.len();
-            app.preferences
-                .projects
-                .push(crate::domain::preferences::Project {
-                    name: "示例项目".into(),
-                    root: directory.path().into(),
-                });
-            self.project_fixture = Some(directory);
-            app.select_project(index, context);
-        }
-        if !matches!(
-            app.selected_project
-                .as_ref()
-                .map(|selection| &selection.view),
-            Some(crate::app::ProjectView::Ready(_))
-        ) {
-            return false;
-        }
-        if self.settled_frames == 0 {
-            if self.scene == 21 {
-                app.edit_project_instructions();
-            } else if self.scene == 22 {
-                let skill = app.selected_project.as_ref().and_then(|selection| {
-                    if let crate::app::ProjectView::Ready(contents) = &selection.view {
-                        contents.skills.skills.first().cloned()
-                    } else {
-                        None
-                    }
-                });
-                if let Some(skill) = skill {
-                    app.confirm_project_removal(&skill.path, &skill.hash);
-                }
-            }
-        }
-        true
     }
 
     /// 准备异常入口与手动导入预览。`app` 为应用，`context` 为窗口上下文。

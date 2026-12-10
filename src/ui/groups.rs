@@ -88,11 +88,7 @@ pub fn render(app: &mut SkillsCeoApp, ui: &mut egui::Ui, frame: &eframe::Frame) 
             Action::CopyToFolder => {
                 match members.documents(&app.preferences.groups[index].skill_ids) {
                     Ok(paths) => {
-                        if let Some(root) = rfd::FileDialog::new()
-                            .set_title(app.text(Text::CopyToFolder))
-                            .set_parent(frame)
-                            .pick_folder()
-                        {
+                        if let Some(root) = super::quick_copy::destination(frame, locale) {
                             app.copy_to_folder(root, paths, ui.ctx());
                         }
                     }
@@ -120,7 +116,7 @@ fn header(
     expanded: &mut egui::collapsing_header::CollapsingState,
 ) -> Option<Action> {
     let locale = app.preferences.locale;
-    let can_copy = !app.is_file_operation_running() && !app.is_scanning();
+    let can_copy = !app.is_busy();
     let palette = Palette::of(ui);
     egui::Frame::new()
         .fill(palette.inset)

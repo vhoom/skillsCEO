@@ -16,7 +16,7 @@
 | GitHub 多平台 workflow | `.github/workflows/build.yml` 在 main 推送或手动触发时构建；Windows x64/x86/ARM64、Linux x64/ARM64 独立矩阵，默认 Release，可手工选 Debug；上传各目标二进制，文件名与 Cargo 目标名一致：Windows 为 `SkillsCEO.exe`，Linux 为 `SkillsCEO`，路径区分大小写；不创建 Release |
 | `ui-preview` 编译 feature | 加入 PNG 和原生窗口检测依赖；仅编译 feature 不自动截图 |
 | `cargo run --features ui-preview -- --capture-ui` | 导出 35 个固定场景到数据目录 `previews/`，完成后关闭窗口 |
-| 截图覆盖 | 中英、明暗与最小窗口，以及技能库和详情、技能组、设置和目录、项目技能与指令、手动导入、导入页、提示词浏览和编辑、新建提示词窄屏表单 |
+| 截图覆盖 | 中英、明暗与最小窗口，以及技能库和详情、单项与批量快速复制、技能组、设置和目录、手动导入、导入页、提示词浏览和编辑、新建提示词窄屏表单 |
 | Windows 截图附加报告 | 每场景写原生窗口 JSON，检查标题栏明暗、DPI 换算后的客户区尺寸；首场景还检查居中偏差及完整外框位于工作区内，避免任务栏遮挡，容差 2 像素/逻辑像素（分别对应位置/尺寸） |
 | 原生检测失败 | 输出标准错误；不会因此中止下一张截图；PNG 保存失败则请求退出 |
 | 非 Windows 预览 | 原生窗口检测函数不执行 Windows 查询；仍可走 PNG 截图流程 |
@@ -43,11 +43,10 @@
 
 - 这是本地文件管理应用；当前业务代码没有远程技能市场、在线搜索、Git 拉取、账号登录、云同步、技能执行、模型调用或提示词执行能力。
 - SKILL 原文仅阅读、复制和交给系统程序打开，没有内置技能编辑器。资源参与复制和整目录判重，但不单独浏览或版本管理。
-- 项目提供登记、创建、查看、技能删除和 AGENTS.md 编辑；没有项目改名、取消登记或删除整个项目的入口。
 - 技能组可改名与说明；标签仅新建和删除，没有标签改名入口。删除组/标签不删技能文件。
-- 普通技能库的单项与批量删除、查重清理和项目技能删除均先确认清单，再核实路径、内容及链接依赖。
+- 普通技能库的单项与批量删除、查重清理均先确认清单，再核实路径、内容及链接依赖。
 - 无自动覆盖、冲突合并、撤销、回收站或批量操作整体回滚。查重的入口哈希不能证明资源文件也一致。
-- 技能库是扫描快照；来源、Agent 和仓库目录变化后自动重扫，存在自动管理目录时同时收纳；项目需重新选择/刷新，提示词编辑中不重载磁盘。
+- 技能库展示扫描快照。来源、Agent 和仓库目录变化后自动重扫，存在自动管理目录时同时收纳。提示词编辑中保留草稿。
 - 语言、主题、Agent 安装策略、收藏保存失败时，内存修改保留；目录及集合变更通常回滚。各模块不能统一假定保存失败会恢复界面。
 - 图标和“不可用”外观不必然等于禁用点击：Agent 按钮会解释原因或重新核实目标。
 - 当前没有持久化搜索/排序/折叠/选择/草稿恢复机制；重启后恢复的是文件和偏好。
@@ -62,7 +61,6 @@
 | `app/collections.rs`、`selection.rs`、`ui/library.rs`、`groups*`、`tag_manager.rs`、`collection_menu.rs`、`batch_actions.rs`、`skill_selection.rs` | 筛选、组标签、成员和选择 | 02、05 |
 | `app/directories.rs`、`ui/directory_name.rs`、`ui/settings.rs` | 配置目录增删改、命名、设置 | 01、04 |
 | `app/agent_install.rs`、`file_operations.rs`、`install_report.rs`、`infrastructure/installation*`、`links.rs`、`ui/agent_button.rs`、`skill_actions.rs` | 安装状态、复制、链接、后台结果 | 03 |
-| `app/projects.rs`、`infrastructure/project.rs`、`ui/projects*` | 项目登记、读取和指令文件 | 03 |
 | `app/management.rs`、`infrastructure/management*`、`ui/managed_sources.rs` | 管理检测、保护和迁移 | 04 |
 | `app/file_operations/junctions.rs`、`infrastructure/removal*`、`ui/duplicates.rs` | 位置删除、批量联接删除 | 05 |
 | `app/prompts*`、`infrastructure/prompts*`、`ui/prompts*` | 提示词与模板读写 | 06 |

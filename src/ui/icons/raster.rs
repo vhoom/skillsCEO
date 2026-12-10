@@ -6,7 +6,6 @@ fn source(symbol: &str) -> Option<&'static [u8]> {
         "nav_library" => include_bytes!("../../../assets/icons/navigation/library.png"),
         "nav_groups" => include_bytes!("../../../assets/icons/navigation/groups.png"),
         "nav_prompts" => include_bytes!("../../../assets/icons/navigation/prompts.png"),
-        "nav_projects" => include_bytes!("../../../assets/icons/navigation/projects.png"),
         "nav_import" => include_bytes!("../../../assets/icons/navigation/import.png"),
         "nav_settings" => include_bytes!("../../../assets/icons/navigation/settings.png"),
         "copy" => include_bytes!("../../../assets/icons/copy.png"),

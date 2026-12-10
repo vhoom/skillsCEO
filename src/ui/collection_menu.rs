@@ -1,12 +1,7 @@
 use super::{theme::metrics, widgets};
 use crate::{
     app::{AgentAction, AgentAddState, CollectionKind, SkillsCeoApp},
-    domain::{
-        catalog::Skill,
-        directory::DirectoryEntry,
-        locale::{Locale, Text},
-        preferences::Project,
-    },
+    domain::{catalog::Skill, directory::DirectoryEntry, locale::Text},
 };
 use eframe::egui;
 
@@ -86,47 +81,13 @@ pub(super) fn agent_targets(
     chosen
 }
 
-/// 技能菜单可选的目标类型。
-#[derive(Clone, Copy, Hash)]
-pub(super) enum Target {
-    Collection(CollectionKind),
-    Project,
-}
-
-/// 列出已登记的项目并返回所选下标。`ui` 为菜单，`projects` 为项目列表，`locale` 为语言，`enabled` 指定能否复制。
-pub(super) fn project_targets(
-    ui: &mut egui::Ui,
-    projects: &[Project],
-    locale: Locale,
-    enabled: bool,
-) -> Option<usize> {
-    if projects.is_empty() {
-        ui.weak(locale.text(Text::EmptyProjects));
-    }
-    let mut chosen = None;
-    for (index, project) in projects.iter().enumerate() {
-        if ui
-            .add_enabled(
-                enabled,
-                egui::Button::selectable(false, &project.name).truncate(),
-            )
-            .on_hover_text(project.root.display().to_string())
-            .clicked()
-        {
-            chosen = Some(index);
-            ui.close();
-        }
-    }
-    chosen
-}
-
 /// 绘制技能关联下拉列表。`app` 提供集合，`ui` 为按钮行，`skill` 为当前技能，
 /// `kind` 为集合类型，`label` 为按钮文案，`width` 为按钮宽度。展开时返回按钮和列表的范围。
 pub fn render(
     app: &mut SkillsCeoApp,
     ui: &mut egui::Ui,
     skill: &Skill,
-    kind: Target,
+    kind: CollectionKind,
     label: Text,
     width: f32,
 ) -> Option<egui::Rect> {
@@ -171,20 +132,8 @@ pub fn render(
                 .max_height(max_height)
                 .min_scrolled_height(0.0)
                 .auto_shrink([false, true])
-                .show(ui, |ui| match kind {
-                    Target::Collection(kind) => {
-                        entries(app, ui, std::slice::from_ref(&skill.hash), kind)
-                    }
-                    Target::Project => {
-                        if let Some(index) = project_targets(
-                            ui,
-                            &app.preferences.projects,
-                            app.preferences.locale,
-                            !app.is_busy(),
-                        ) {
-                            app.add_to_project(index, vec![skill.path.clone()], ui.ctx());
-                        }
-                    }
+                .show(ui, |ui| {
+                    entries(app, ui, std::slice::from_ref(&skill.hash), kind)
                 });
         })?;
 

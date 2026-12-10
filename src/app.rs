@@ -36,7 +36,6 @@ mod install_report;
 mod management;
 mod manual_import;
 mod preference_removal;
-mod projects;
 mod prompts;
 mod selection;
 mod worker;
@@ -47,7 +46,6 @@ pub use file_operations::AgentRequest;
 pub use import::ImportStage;
 pub use manual_import::ManualImport;
 pub use preference_removal::PreferenceRemoval;
-pub use projects::{ProjectInstructionsForm, ProjectSelection, ProjectView};
 pub use prompts::{PromptEditor, PromptLibrary, PromptRoute, PromptSort};
 
 /// 一级导航状态。
@@ -58,7 +56,6 @@ pub enum Page {
     ManualImport,
     Groups,
     Prompts,
-    Projects,
     Import,
     Settings,
 }
@@ -92,8 +89,6 @@ pub enum Dialog {
     RemovePreference(PreferenceRemoval),
     DeleteLocation(Removal),
     DeleteSkills(Arc<[Removal]>),
-    DeleteProjectSkill(crate::infrastructure::project::ProjectRemoval),
-    ProjectInstructions(ProjectInstructionsForm),
     DeleteJunctions(Arc<[JunctionRemoval]>),
     /// 收纳完成后选择是否为原目录创建目录联接。
     ReleaseChoice(Arc<[Collected]>),
@@ -102,12 +97,6 @@ pub enum Dialog {
     DirectoryName(DirectoryNameForm),
     /// 正在创建或编辑的技能组。
     Group(GroupForm),
-    /// 新建项目目录的上级路径和待输入名称。
-    NewProjectFolder {
-        parent: PathBuf,
-        name: String,
-        error: Option<String>,
-    },
 }
 
 /// 短时提示，错误会保留直到下一次操作，避免遗漏保存失败。
@@ -159,8 +148,6 @@ pub struct SkillsCeoApp {
     pub dialog: Option<Dialog>,
     /// 本地提示词与当前编辑草稿。
     pub prompts: PromptLibrary,
-    /// 当前项目目录和指令文件状态。
-    pub selected_project: Option<ProjectSelection>,
     /// 当前操作提示。
     pub notice: Option<Notice>,
     /// 持久化适配器。
@@ -259,7 +246,6 @@ impl SkillsCeoApp {
             favorites_only: false,
             dialog: None,
             prompts: PromptLibrary::new(&directory),
-            selected_project: None,
             notice: None,
             scan_receiver: None,
             agent_destinations: Default::default(),
@@ -422,7 +408,6 @@ impl SkillsCeoApp {
     /// 判断弹窗是否含未保存的输入。`dialog` 为当前弹窗。
     fn dialog_dirty(&self, dialog: &Dialog) -> bool {
         match dialog {
-            Dialog::ProjectInstructions(form) => form.dirty(),
             Dialog::Group(form) => form.index.map_or(
                 !form.name.trim().is_empty() || !form.description.trim().is_empty(),
                 |index| {
@@ -441,7 +426,6 @@ impl SkillsCeoApp {
                     .find(|entry| &entry.path == path)
                     .is_none_or(|entry| entry.name != form.name.trim()),
             },
-            Dialog::NewProjectFolder { name, .. } => !name.trim().is_empty(),
             _ => false,
         }
     }
@@ -540,9 +524,6 @@ impl eframe::App for SkillsCeoApp {
                 .map(Dialog::AgentReminder);
         }
         self.scheduled_scan(context);
-        if let Some(project) = &mut self.selected_project {
-            project.poll();
-        }
         if let Some(status) = self.file_operation_status()
             && context.input(|input| input.viewport().close_requested())
         {
@@ -555,9 +536,6 @@ impl eframe::App for SkillsCeoApp {
                 .is_some_and(|dialog| self.dialog_dirty(dialog))
         {
             context.send_viewport_cmd(egui::ViewportCommand::CancelClose);
-            if matches!(self.dialog, Some(Dialog::ProjectInstructions(_))) {
-                self.page = Page::Projects;
-            }
             self.notify(self.text(Text::UnsavedDraft).into(), false);
         } else if context.input(|input| input.viewport().close_requested())
             && (self.prompts.dirty() || matches!(self.dialog, Some(Dialog::UnsavedPrompt(_))))

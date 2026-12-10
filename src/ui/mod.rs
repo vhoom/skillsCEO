@@ -14,8 +14,8 @@ mod library;
 mod managed_sources;
 mod manual_import;
 mod navigation;
-mod projects;
 mod prompts;
+mod quick_copy;
 mod settings;
 mod skill_actions;
 mod skill_details;
@@ -46,10 +46,9 @@ pub fn render(app: &mut SkillsCeoApp, context: &egui::Context, frame: &eframe::F
                 .inner_margin(egui::Margin::symmetric(theme::metrics::GUTTER, 16)),
         )
         .show(context, |ui| match app.page {
-            Page::Library => library::render(app, ui),
+            Page::Library => library::render(app, ui, frame),
             Page::ManualImport => manual_import::render(app, ui),
             Page::Groups => groups::render(app, ui, frame),
-            Page::Projects => projects::render(app, ui, frame),
             Page::Import => import_skills::render(app, ui, frame),
             Page::Prompts => prompts::render(app, ui),
             Page::Settings => settings::render(app, ui, frame),

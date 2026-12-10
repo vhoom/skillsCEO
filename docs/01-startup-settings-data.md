@@ -16,7 +16,7 @@
 
 | 内容 | 路径（相对数据目录） | 作用 |
 | --- | --- | --- |
-| 偏好 | `preferences.json` | 语言、主题、来源和 Agent 目录、安装方式、收藏、组、标签、项目 |
+| 偏好 | `preferences.json` | 语言、主题、来源和 Agent 目录、安装方式、收藏、组、标签 |
 | 技能位置索引 | `skill-index.json` | 按入口 SHA-256 保存名称和各出现位置、来源、链接类型 |
 | 手动技能信息 | `manual-skills.json` | 为格式异常的可读入口按内容 SHA-256 保存用户填写的名字和描述 |
 | 技能仓库 | `skills-center/skills/` | 导入目标和收纳目标 |
@@ -66,7 +66,6 @@ Debug 日志额外记录后台任务名、耗时、扫描明细和搜索框获�
 | 情况 | 实际效果 |
 | --- | --- |
 | 切到提示词 | 无编辑草稿时重新读取磁盘文件；有编辑器时保留草稿快照 |
-| 切到项目 | 有登记项目则重新读取上次选择，没有选择则读第一项 |
 | 普通顶层页面切换 | 保留技能搜索/筛选、选择、提示词编辑器，清除当前主弹窗；再次进入查重页会重置本次折叠状态 |
 | 主弹窗显示 | 使用单个模态窗口阻止背景交互；通知单独显示 |
 | 普通扫描、文件任务或导入复制中请求刷新 | 合并为待刷新标志，任务结束再启动一次扫描；当前选择保留到扫描完成 |
@@ -77,7 +76,7 @@ Debug 日志额外记录后台任务名、耗时、扫描明细和搜索框获�
 | 非错误通知 | 约 4 秒后消失，也可手动关闭；新通知替换上一条 |
 | 错误通知 | 不自动消失，可关闭或被下一条通知替换；文字可选择、长内容可滚动 |
 | 复制/删除/受管移动/导入准备或导入复制中关闭窗口 | 取消关闭并显示当前操作状态 |
-| 弹窗有未保存输入时关闭窗口 | 技能组表单、目录名表单、新建项目文件夹和 AGENTS.md 编辑有改动时取消关闭并提示先保存或取消 |
+| 弹窗有未保存输入时关闭窗口 | 技能组或目录名表单有改动时取消关闭，并提示先保存或取消 |
 | 普通扫描或导入确认预览阶段关闭窗口 | 没有单独阻止关闭；若存在未保存提示词，则走提示词保存保护 |
 
 实现入口：[`app.rs`](../src/app.rs)、[`app/directories.rs`](../src/app/directories.rs)、[`domain/directory.rs`](../src/domain/directory.rs)、[`infrastructure/paths.rs`](../src/infrastructure/paths.rs)、[`infrastructure/preferences.rs`](../src/infrastructure/preferences.rs)、[`infrastructure/defaults.rs`](../src/infrastructure/defaults.rs)、[`infrastructure/skill_index.rs`](../src/infrastructure/skill_index.rs)、[`ui/settings.rs`](../src/ui/settings.rs)、[`ui/navigation.rs`](../src/ui/navigation.rs)、[`ui/window.rs`](../src/ui/window.rs)、[`ui/theme/`](../src/ui/theme/)。

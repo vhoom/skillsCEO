@@ -15,8 +15,8 @@ use crate::{
 use eframe::egui::{self, RichText};
 use std::{collections::BTreeSet, path::PathBuf};
 
-/// `app` 包含筛选状态和技能快照，`ui` 为主内容区域。
-pub fn render(app: &mut SkillsCeoApp, ui: &mut egui::Ui) {
+/// 绘制技能库。`app` 包含筛选状态和技能快照，`ui` 为主内容区域，`frame` 为目录选择器父窗口。
+pub fn render(app: &mut SkillsCeoApp, ui: &mut egui::Ui, frame: &eframe::Frame) {
     let mut sources: BTreeSet<_> = app
         .skills
         .iter()
@@ -25,7 +25,7 @@ pub fn render(app: &mut SkillsCeoApp, ui: &mut egui::Ui) {
     let source_count = sources.len();
     sources.insert(SkillSource::Repository);
     let sources: Vec<_> = sources.into_iter().collect();
-    toolbar(app, ui, &sources);
+    toolbar(app, ui, &sources, frame);
     let matches = matching_indices(app);
     let duplicates = super::duplicates::matching(app, &matches);
     let paths: BTreeSet<PathBuf> = if app.duplicate_view.is_some() {
@@ -90,7 +90,7 @@ pub fn render(app: &mut SkillsCeoApp, ui: &mut egui::Ui) {
                     for &index in &matches[rows] {
                         let skill = app.skills[index].clone();
                         if let Some(rect) = ui
-                            .push_id(&skill.id, |ui| skill_row(app, ui, &skill, &actions))
+                            .push_id(&skill.id, |ui| skill_row(app, ui, &skill, &actions, frame))
                             .inner
                         {
                             expanded_menu = Some(rect);
@@ -112,8 +112,13 @@ pub fn render(app: &mut SkillsCeoApp, ui: &mut egui::Ui) {
     }
 }
 
-/// `app` 提供操作状态，`ui` 为容器，`sources` 为来源选项；搜索、筛选和列表操作集中在同一功能栏。
-fn toolbar(app: &mut SkillsCeoApp, ui: &mut egui::Ui, sources: &[SkillSource]) {
+/// 绘制筛选和批量操作栏。`app` 提供操作状态，`ui` 为容器，`sources` 为来源选项，`frame` 为父窗口。
+fn toolbar(
+    app: &mut SkillsCeoApp,
+    ui: &mut egui::Ui,
+    sources: &[SkillSource],
+    frame: &eframe::Frame,
+) {
     let filters = (
         app.source_filter.clone(),
         app.group_filter.clone(),
@@ -193,7 +198,7 @@ fn toolbar(app: &mut SkillsCeoApp, ui: &mut egui::Ui, sources: &[SkillSource]) {
             }
         });
         if app.selected_paths.len() >= 2 {
-            ui.horizontal_wrapped(|ui| batch_actions::toolbar(app, ui));
+            ui.horizontal_wrapped(|ui| batch_actions::toolbar(app, ui, frame));
         }
     });
     if filters
@@ -393,12 +398,13 @@ fn matching_indices(app: &SkillsCeoApp) -> Vec<usize> {
         .collect()
 }
 
-/// 绘制技能索引行并返回展开区域。`app` 接收动作，`ui` 为列表行，`skill` 为快照，`actions` 为按钮布局。
+/// 绘制技能索引行并返回展开区域。`app` 接收动作，`ui` 为列表行，`skill` 为快照，`actions` 为按钮布局，`frame` 为父窗口。
 fn skill_row(
     app: &mut SkillsCeoApp,
     ui: &mut egui::Ui,
     skill: &Skill,
     actions: &ActionLayout,
+    frame: &eframe::Frame,
 ) -> Option<egui::Rect> {
     widgets::list_row(ui, app.selected_paths.contains(&skill.path), |ui| {
         ui.set_min_height(CARD_CONTENT_HEIGHT);
@@ -430,7 +436,7 @@ fn skill_row(
                 });
             },
         );
-        actions.footer(app, ui, skill)
+        actions.footer(app, ui, skill, frame)
     })
 }
 

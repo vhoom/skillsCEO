@@ -27,11 +27,24 @@ pub enum InstallError {
     LinkRequiresManaged,
     /// 已存在的同名目标路径。
     DestinationExists(PathBuf),
+    /// 目标根目录位于源技能内部。
+    InsideSource,
     /// 文件系统返回的错误。
     FileSystem(io::Error),
 }
 
 impl std::error::Error for InstallError {}
+
+impl InstallError {
+    /// 区分目标冲突与其他写入错误。`error` 为文件系统错误，`destination` 为要创建的路径。
+    fn at_destination(error: io::Error, destination: &Path) -> Self {
+        if error.kind() == io::ErrorKind::AlreadyExists {
+            Self::DestinationExists(destination.into())
+        } else {
+            error.into()
+        }
+    }
+}
 
 impl From<io::Error> for InstallError {
     /// 封装文件错误。`error` 为底层错误。
@@ -50,6 +63,7 @@ impl std::fmt::Display for InstallError {
             Self::DestinationExists(path) => {
                 write!(formatter, "Destination already exists: {}", path.display())
             }
+            Self::InsideSource => formatter.write_str("Choose a folder outside the source skill"),
             Self::FileSystem(error) => error.fmt(formatter),
         }
     }
@@ -86,17 +100,51 @@ impl FileSkillInstaller {
         {
             return Err(InstallError::LinkRequiresManaged);
         }
-        if root.starts_with(&source) {
-            return Err(
-                io::Error::other("Destination must be outside the source skill folder").into(),
-            );
-        }
+        check_copy_root(&root, &source)?;
         fs::create_dir_all(&root)?;
         match operation {
             SkillOperation::Link => super::links::create(&source, &destination)?,
             SkillOperation::Copy => copy_directory(&source, &destination)?,
         }
         Ok(InstallOutcome::Added(destination))
+    }
+}
+
+/// 将技能复制为独立目录。`document` 为技能入口，`root` 为用户选择的现有目录。
+pub fn copy_to_folder(document: &Path, root: &Path) -> Result<InstallOutcome, InstallError> {
+    let (folder, source) = skill_source(document)?;
+    let root = root.canonicalize()?;
+    check_copy_root(&root, &source)?;
+    let destination = root.join(folder);
+    match destinations::inspect(&source, &destination)? {
+        EntryState::Vacant => {
+            let temporary = tempfile::Builder::new()
+                .prefix(".skillsceo-moving-copy-")
+                .tempdir_in(&root)?;
+            let staged = temporary.path().join("skill");
+            copy_directory(&source, &staged)?;
+            if !same_contents(&source, &staged)? {
+                return Err(io::Error::other("Source skill changed during copy").into());
+            }
+            super::atomic::rename_directory(&staged, &destination)
+                .map_err(|error| InstallError::at_destination(error, &destination))?;
+            Ok(InstallOutcome::Added(destination))
+        }
+        EntryState::Original | EntryState::Installed(SkillOperation::Copy) => {
+            Ok(InstallOutcome::AlreadyPresent(destination))
+        }
+        EntryState::Conflict | EntryState::Installed(SkillOperation::Link) => {
+            Err(InstallError::DestinationExists(destination))
+        }
+    }
+}
+
+/// 检查目标是否落在源目录内部。`root` 和 `source` 分别为解析后的目标根和技能目录。
+fn check_copy_root(root: &Path, source: &Path) -> Result<(), InstallError> {
+    if root.starts_with(source) {
+        Err(InstallError::InsideSource)
+    } else {
+        Ok(())
     }
 }
 
@@ -116,13 +164,8 @@ pub(super) fn skill_source(document: &Path) -> io::Result<(&std::ffi::OsStr, Pat
 
 /// 预留目标目录并复制完整内容。`source` 为真实源目录，`destination` 为尚不存在的目标。
 pub(super) fn copy_directory(source: &Path, destination: &Path) -> Result<(), InstallError> {
-    if let Err(error) = fs::create_dir(destination) {
-        return Err(if error.kind() == io::ErrorKind::AlreadyExists {
-            InstallError::DestinationExists(destination.into())
-        } else {
-            error.into()
-        });
-    }
+    fs::create_dir(destination)
+        .map_err(|error| InstallError::at_destination(error, destination))?;
     let result = destination
         .canonicalize()
         .and_then(|reserved| copy_contents(source, destination, &mut HashSet::from([reserved])));

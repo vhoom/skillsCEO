@@ -3,11 +3,8 @@ use super::{
     directory::{DirectoryEntry, DirectoryRole, SkillOperation},
     locale::Locale,
 };
-use serde::{Deserialize, Deserializer, Serialize};
-use std::{
-    collections::{HashMap, HashSet},
-    path::PathBuf,
-};
+use serde::{Deserialize, Serialize};
+use std::collections::{HashMap, HashSet};
 
 /// 外观选择与具体颜色解耦，由 UI 主题适配器应用。
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -92,39 +89,7 @@ pub struct Preferences {
     pub groups: Vec<Collection>,
     /// 标签及关联技能。
     pub tags: Vec<Collection>,
-    /// 已登记的项目根目录。
-    #[serde(deserialize_with = "registered_projects")]
-    pub projects: Vec<Project>,
     /// 尚待转存为文本文件的提示词。
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub prompts: Vec<super::prompt::Prompt>,
-}
-
-/// 用户登记的本地项目。
-#[derive(Clone, Serialize)]
-pub struct Project {
-    pub name: String,
-    #[serde(rename = "project_root")]
-    pub root: PathBuf,
-}
-
-/// 读取有绝对根路径的项目记录。`deserializer` 为项目列表读取器。
-fn registered_projects<'de, D: Deserializer<'de>>(
-    deserializer: D,
-) -> Result<Vec<Project>, D::Error> {
-    #[derive(Deserialize)]
-    struct Entry {
-        name: String,
-        project_root: Option<PathBuf>,
-    }
-    Ok(Vec::<Entry>::deserialize(deserializer)?
-        .into_iter()
-        .filter_map(|entry| {
-            let root = entry.project_root.filter(|root| root.is_absolute())?;
-            Some(Project {
-                name: entry.name,
-                root,
-            })
-        })
-        .collect())
 }

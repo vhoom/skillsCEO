@@ -4,7 +4,7 @@
 
 <h1 align="center">SkillsCEO</h1>
 
-<p align="center">本地管理 AI Skills、提示词与项目指令的桌面工具</p>
+<p align="center">本地管理 AI Skills 与提示词的桌面工具</p>
 
 <p align="center">
   简体中文 ·
@@ -23,7 +23,7 @@
 
 ---
 
-SkillsCEO 基于 Rust 和 eframe / egui，集中浏览各个 Agent 的 `SKILL.md`，通过收藏、标签和技能组整理技能，并将技能添加到 Agent 或项目。提示词以本地 TXT 文件保存，支持编辑、搜索和模板复用。
+SkillsCEO 基于 Rust 和 eframe / egui，集中浏览各个 Agent 的 `SKILL.md`，通过收藏、标签和技能组整理技能，支持应用到 Agent 或快速复制到文件夹。提示词以本地 TXT 文件保存，支持编辑、搜索和模板复用。
 
 ## 主要功能
 
@@ -36,7 +36,7 @@ SkillsCEO 基于 Rust 和 eframe / egui，集中浏览各个 Agent 的 `SKILL.md
 | 查重与清理 | 按技能文档内容哈希识别重复位置，查看副本和链接并确认删除 |
 | 技能导入 | 拖入技能文件夹或 ZIP，预览后导入技能中心，并按来源自动分组 |
 | 手动识别 | 为格式异常的技能文档登记名称与描述，查看原始内容 |
-| 项目管理 | 登记或创建项目目录，添加技能，读取、创建和编辑项目 `AGENTS.md` |
+| 快速复制 | 单个或批量选择技能，选一次目标文件夹即可复制完整技能目录 |
 | 提示词与模板 | 浏览和编辑 TXT，搜索、排序、复制正文，将常用提示词保存为模板 |
 | 外观与语言 | 日间、夜间、跟随系统主题，简体中文与 English 即时切换 |
 
@@ -110,15 +110,15 @@ description: 技能的用途说明
 
 ### 2. 浏览与整理技能
 
-在技能库中搜索技能，通过来源、技能组、标签和收藏组合筛选。统计栏提供“全选”“反选”，选择多个技能后可批量设置标签、加入技能组或添加到项目、Agent。
+在技能库中搜索技能，通过来源、技能组、标签和收藏组合筛选。统计栏提供“全选”“反选”。选中多个技能后，可批量设置标签、加入技能组、管理 Agent 技能或快速复制。
 
 点击技能名称可查看原文和路径。技能组标题栏可编辑组、向 Agent 应用或取消应用、复制到文件夹和移除组。 [技能库与整理说明](docs/02-library-collections.md)
 
-### 3. 添加到 Agent 或项目
+### 3. 应用到 Agent 或快速复制
 
 Agent 操作默认选择“创建快捷链接”。技能中心内的技能按此设置创建链接，普通来源目录中的技能使用完整目录复制。Windows 快捷链接采用目录联接，macOS / Linux 使用目录符号链接。
 
-“加入项目”会将完整技能目录复制到 `<项目>/skills/`，包含脚本和资源。项目详情区可管理项目技能以及根目录中的 `AGENTS.md`。 [Agent 与项目操作说明](docs/03-installation-projects.md)
+点击技能卡片或批量工具栏的“快速复制”，在系统窗口选择目标文件夹。每个技能都会按原目录名复制到所选位置，包含脚本和资源。 [Agent 安装与快速复制](docs/03-installation-copy.md)
 
 ### 4. 导入与集中管理
 
@@ -154,7 +154,7 @@ macOS 使用对应的 `Command` 快捷键。
 
 ```text
 .skillceo/
-├── preferences.json       设置、收藏、标签、技能组与项目
+├── preferences.json       设置、收藏、标签与技能组
 ├── skill-index.json       技能名称与位置索引
 ├── skills-center/skills/  集中管理的技能
 ├── prompts/               提示词 TXT
@@ -200,7 +200,7 @@ src/
 | --- | --- |
 | [启动、设置与数据](docs/01-startup-settings-data.md) | 默认目录、配置、语言、主题与数据保存 |
 | [技能库、筛选与整理](docs/02-library-collections.md) | 扫描、搜索、收藏、标签、技能组与批量选择 |
-| [安装与项目](docs/03-installation-projects.md) | Agent 安装、复制、链接、项目与 AGENTS.md |
+| [Agent 安装与快速复制](docs/03-installation-copy.md) | Agent 安装、链接、目录复制与同名冲突 |
 | [自动管理与收纳](docs/04-managed-directories.md) | 自动管理、复制收纳与目录联接 |
 | [查重与删除](docs/05-duplicates-removal.md) | 重复位置、单项删除与目录联接清理 |
 | [提示词与模板](docs/06-prompts-templates.md) | TXT 编辑、模板、草稿与文件保存 |
