@@ -1,5 +1,5 @@
-/target
-/dist
+**/target/**
+**/dist/**
 /.skillfree
 /.skillceo
 /.cargo-cache
