@@ -107,40 +107,29 @@ impl SkillsCeoApp {
             return;
         }
         let selected: HashSet<_> = documents.iter().collect();
-        let mut slots: BTreeMap<_, Vec<&Skill>> = BTreeMap::new();
-        for skill in self
-            .skills
-            .iter()
-            .filter(|skill| selected.contains(&skill.path))
-        {
-            if let Some(name) = agent_slot(&skill.path) {
-                slots.entry(name).or_default().push(skill);
-            }
-        }
         let mut report = AgentReport {
             name: agent.name.clone(),
             ..Default::default()
         };
         let mut installs = Vec::new();
-        let mut removals = Vec::new();
+        let mut removals = BTreeMap::new();
         let mut sole_copies = Vec::new();
-        for (name, skills) in slots {
+        for skill in self.skills.iter().filter(|s| selected.contains(&s.path)) {
+            let Some(name) = agent_slot(&skill.path) else {
+                continue;
+            };
             let target = PathBuf::from(&agent.path).join(name);
-            match self.agent_add_state(&skills, agent) {
-                AgentAddState::Ready if action != AgentAction::Remove => {
-                    for skill in skills {
-                        installs.push((
-                            skill.path.clone(),
-                            skill
-                                .source
-                                .operation(self.preferences.agent_skill_operation),
-                        ));
-                    }
+            match self.agent_destinations.status(agent, skill) {
+                Some(DestinationStatus::Vacant) if action != AgentAction::Remove => {
+                    installs.push((
+                        skill.path.clone(),
+                        skill
+                            .source
+                            .operation(self.preferences.agent_skill_operation),
+                    ));
                 }
-                AgentAddState::Added if action != AgentAction::Add => {
-                    if let Some(DestinationStatus::Added(plan)) =
-                        self.agent_destinations.status(agent, skills[0])
-                    {
+                Some(DestinationStatus::Added(plan)) if action != AgentAction::Add => {
+                    removals.entry(target).or_insert_with(|| {
                         let peers: Vec<_> = self
                             .skill_index
                             .by_sha256
@@ -148,18 +137,18 @@ impl SkillsCeoApp {
                             .into_iter()
                             .flat_map(|record| record.locations.keys().cloned())
                             .collect();
-                        if plan.removes_original() && self.sole_copy(skills[0]) {
-                            sole_copies.push(skills[0].folder.clone());
+                        if plan.removes_original() && self.sole_copy(skill) {
+                            sole_copies.push(skill.folder.clone());
                         }
-                        removals.push((target, Arc::clone(plan), peers));
-                    }
+                        (Arc::clone(plan), peers)
+                    });
                 }
-                AgentAddState::Ready | AgentAddState::Added => {}
-                AgentAddState::Occupied if action == AgentAction::Remove => {}
-                AgentAddState::Occupied => report
+                Some(DestinationStatus::Vacant | DestinationStatus::Added(_)) => {}
+                Some(DestinationStatus::Conflict) if action == AgentAction::Remove => {}
+                Some(DestinationStatus::Conflict) => report
                     .errors
                     .push((target, AgentError::Target(Text::DestinationExists))),
-                _ => report
+                None => report
                     .errors
                     .push((target, AgentError::Target(Text::CheckAgentTarget))),
             }
@@ -184,7 +173,7 @@ impl SkillsCeoApp {
                     Err(error) => report.errors.push((document, AgentError::Add(error))),
                 }
             }
-            for (target, plan, peers) in removals {
+            for (target, (plan, peers)) in removals {
                 match plan.remove(&agent, &peers) {
                     Ok(()) => report.removed += 1,
                     Err(error) => report.errors.push((target, AgentError::Remove(error))),

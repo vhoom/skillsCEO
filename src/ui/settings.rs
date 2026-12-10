@@ -253,10 +253,13 @@ fn directories(
                                 return;
                             }
                             if ui
-                                .add_enabled(!busy, egui::Button::new(locale.text(Text::Remove)))
+                                .add_enabled(
+                                    !busy && !scanning,
+                                    egui::Button::new(locale.text(Text::Remove)),
+                                )
                                 .clicked()
                             {
-                                remove = Some(index);
+                                remove = Some(directory.clone());
                             }
                             if let Some(label) = manage_label
                                 && ui
@@ -284,8 +287,10 @@ fn directories(
             }
         });
     }
-    if let Some(index) = remove {
-        app.remove_directory(role, index, ui.ctx());
+    if let Some(entry) = remove {
+        app.dialog = Some(crate::app::Dialog::RemovePreference(
+            crate::app::PreferenceRemoval::Directory(role, entry),
+        ));
     } else if let Some(path) = toggle {
         app.toggle_management(path, ui.ctx());
     } else if let Some(root) = collect {

@@ -10,6 +10,13 @@ use std::{
 };
 
 impl SkillsCeoApp {
+    /// 用系统应用打开技能文档。`path` 为入口路径。
+    pub fn open_skill_file(&mut self, path: &Path) {
+        if let Err(error) = crate::infrastructure::directories::open(path) {
+            self.notify(format!("{} · {error}", self.text(Text::OpenFailed)), true);
+        }
+    }
+
     /// 确认删除单个技能。`document` 为列表中的文档路径。
     pub fn delete_skill(&mut self, document: &Path) {
         self.confirm_skill_removals(vec![document.to_owned()]);
@@ -45,7 +52,6 @@ impl SkillsCeoApp {
             Ok(entries) => self.dialog = Some(Dialog::DeleteSkills(entries.into())),
             Err(error) => self.removal_error(error),
         }
-        self.selected_paths.clear();
     }
 
     /// 后台删除已确认的技能。`entries` 为不可变删除计划，`context` 用于刷新列表。
@@ -54,6 +60,7 @@ impl SkillsCeoApp {
         if entries.is_empty() || self.is_busy() {
             return;
         }
+        self.selected_paths.clear();
         let sources = self.managed_directories.clone();
         let peers: std::collections::BTreeMap<_, Vec<_>> = self
             .skill_index

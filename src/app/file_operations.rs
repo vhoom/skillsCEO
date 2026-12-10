@@ -30,6 +30,7 @@ pub(super) enum Outcome {
     AgentToggle(agents::AgentReport),
     Installation(InstallTarget, Vec<InstallResult>),
     Removal(Result<(), RemovalError>),
+    PromptRemoval(PathBuf, std::io::Result<()>),
     ProjectRemoval(PathBuf, Result<(), RemovalError>),
     Junctions(JunctionReport),
     SkillRemovals(Vec<(PathBuf, Result<(), RemovalError>)>),
@@ -66,6 +67,7 @@ impl SkillsCeoApp {
         let receiver = super::worker::run(
             match progress {
                 Text::DeletingSkill => "skill-removal",
+                Text::DeletingPrompt => "prompt-removal",
                 Text::ToggleAgentSkills => "agent-toggle",
                 Text::ReleasingSkills => "skill-release",
                 _ => "skill-install",
@@ -236,7 +238,7 @@ impl SkillsCeoApp {
             Err(mpsc::TryRecvError::Empty) => return,
             Err(mpsc::TryRecvError::Disconnected) => {
                 let key = match operation.progress {
-                    Text::DeletingSkill => Text::DeleteFailed,
+                    Text::DeletingSkill | Text::DeletingPrompt => Text::DeleteFailed,
                     _ => Text::SkillAddFailed,
                 };
                 self.file_operation = None;
@@ -248,6 +250,7 @@ impl SkillsCeoApp {
         self.file_operation = None;
         match outcome {
             Outcome::AgentToggle(report) => self.finish_agent_toggle(report, context),
+            Outcome::PromptRemoval(path, result) => self.finish_prompt_removal(&path, result),
             Outcome::ProjectRemoval(root, result) => {
                 match result {
                     Ok(()) => self.notify(self.text(Text::LocationDeleted).into(), false),

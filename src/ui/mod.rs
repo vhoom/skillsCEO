@@ -18,6 +18,7 @@ mod projects;
 mod prompts;
 mod settings;
 mod skill_actions;
+mod skill_details;
 mod skill_selection;
 mod tag_manager;
 pub mod theme;
@@ -25,20 +26,19 @@ mod title_bar;
 mod widgets;
 pub mod window;
 
-use crate::app::{Page, SkillsCeoApp};
+use crate::app::{Dialog, Page, SkillsCeoApp};
 use eframe::egui;
 
 /// 绘制界面。`app` 为状态，`context` 为绘图上下文，`frame` 为父窗口。
 pub fn render(app: &mut SkillsCeoApp, context: &egui::Context, frame: &eframe::Frame) {
-    if context
-        .input(|input| input.key_pressed(egui::Key::Escape) || input.viewport().close_requested())
+    if app.dialog.is_none()
+        && context.input(|input| {
+            input.key_pressed(egui::Key::Escape) || input.viewport().close_requested()
+        })
     {
         app.selected_paths.clear();
     }
     navigation::show(app, context);
-    if app.page != Page::Library || app.dialog.is_some() || app.tag_manager_open {
-        app.selected_paths.clear();
-    }
     egui::CentralPanel::default()
         .frame(
             egui::Frame::new()
@@ -54,7 +54,17 @@ pub fn render(app: &mut SkillsCeoApp, context: &egui::Context, frame: &eframe::F
             Page::Prompts => prompts::render(app, ui),
             Page::Settings => settings::render(app, ui, frame),
         });
-    if app.page != Page::Library || app.dialog.is_some() || app.tag_manager_open {
+    let keep_selection = matches!(
+        &app.dialog,
+        None | Some(
+            Dialog::DeleteLocation(_)
+                | Dialog::DeleteSkills(_)
+                | Dialog::DeleteJunctions(_)
+                | Dialog::RemovePreference(_)
+                | Dialog::ConfirmAgentRemoval(_)
+        )
+    );
+    if app.page != Page::Library || !keep_selection || app.tag_manager_open {
         app.selected_paths.clear();
     }
     dialogs::render(app, context);

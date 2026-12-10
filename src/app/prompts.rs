@@ -20,22 +20,46 @@ pub enum PromptRoute {
     Close,
 }
 
-/// 保存弹窗的文件名、描述与后续导航。
-#[derive(Clone)]
-pub struct PromptSaveForm {
-    pub name: String,
-    pub description: String,
-    pub after: Option<PromptRoute>,
-    pub error: Option<String>,
-    pub focus: bool,
-}
-
-/// 普通文本草稿，载入模板时创建一份独立的新稿。
+/// 正在填写的文件信息、正文与校验状态。
 #[derive(Default)]
 pub struct PromptEditor {
     pub original: Option<usize>,
+    pub name: String,
+    pub description: String,
     pub body: String,
     pub is_template: bool,
+    pub focus_name: bool,
+    pub error: Option<String>,
+}
+
+impl PromptEditor {
+    /// 创建待命名的空白草稿。`template` 指定是否存为模板。
+    fn blank(template: bool) -> Self {
+        Self {
+            is_template: template,
+            focus_name: true,
+            ..Default::default()
+        }
+    }
+
+    /// 取去除可选 TXT 扩展名后的文件标题。
+    fn title(&self) -> &str {
+        let name = self.name.trim();
+        name.rsplit_once('.')
+            .filter(|(_, ext)| ext.eq_ignore_ascii_case("txt"))
+            .map_or(name, |(stem, _)| stem)
+    }
+
+    /// 返回当前文件名的校验错误。
+    pub fn name_error(&self) -> Option<Text> {
+        if self.name.trim().is_empty() {
+            Some(Text::RequiredName)
+        } else if !crate::infrastructure::prompts::valid_title(self.title()) {
+            Some(Text::InvalidPromptTitle)
+        } else {
+            None
+        }
+    }
 }
 
 /// 合并索引中的文件共享编辑器，模板标记由其保存位置持久化。
@@ -106,13 +130,22 @@ impl PromptLibrary {
             .map(|index| &self.files[index])
     }
 
-    /// 比较草稿正文，新稿同时考虑尚未保存的模板标记。
+    /// 比较文件名、描述和正文，同时识别新稿的模板标记。
     pub fn dirty(&self) -> bool {
         self.editor
             .as_ref()
             .is_some_and(|editor| match self.original() {
-                Some(original) => original.prompt.body != editor.body,
-                None => !editor.body.is_empty() || editor.is_template,
+                Some(original) => {
+                    original.prompt.body != editor.body
+                        || original.prompt.title != editor.title()
+                        || original.prompt.description != editor.description
+                }
+                None => {
+                    !editor.name.is_empty()
+                        || !editor.description.is_empty()
+                        || !editor.body.is_empty()
+                        || editor.is_template
+                }
             })
     }
 
@@ -133,20 +166,15 @@ impl PromptLibrary {
         Ok(())
     }
 
-    /// 保存普通文本。`filename` 可含 TXT 扩展名，`description` 可留空。
-    fn save(&mut self, filename: &str, description: &str) -> io::Result<usize> {
+    /// 保存当前草稿并同步编辑基线。
+    fn save(&mut self) -> io::Result<()> {
         let editor = self.editor.as_ref().ok_or(io::ErrorKind::InvalidInput)?;
-        let name = filename.trim();
-        let title = name
-            .rsplit_once('.')
-            .filter(|(_, ext)| ext.eq_ignore_ascii_case("txt"))
-            .map_or(name, |(stem, _)| stem);
         let file = self.store(editor.is_template).save(
             self.original(),
             &Prompt {
-                title: title.into(),
+                title: editor.title().into(),
                 body: editor.body.clone(),
-                description: description.trim().into(),
+                description: editor.description.trim().into(),
             },
         )?;
         let index = if let Some(index) = editor.original {
@@ -156,8 +184,19 @@ impl PromptLibrary {
             self.files.push(file);
             self.files.len() - 1
         };
+        let original = &self.files[index];
+        let editor = self.editor.as_mut().unwrap();
+        editor.original = Some(index);
+        editor.name = original
+            .path
+            .file_name()
+            .unwrap_or_default()
+            .to_string_lossy()
+            .into_owned();
+        editor.description.clone_from(&original.prompt.description);
+        editor.error = None;
         self.reindex();
-        Ok(index)
+        Ok(())
     }
 }
 
@@ -200,7 +239,7 @@ impl SkillsCeoApp {
     /// 切换工作区，有修改时先保存或放弃。`next` 为目标，`context` 为窗口上下文。
     pub fn navigate_prompt(&mut self, next: PromptRoute, context: &egui::Context) {
         if self.prompts.dirty() {
-            self.name_prompt(Some(next));
+            self.dialog = Some(Dialog::UnsavedPrompt(next));
         } else {
             self.switch_prompt(next, context);
         }
@@ -212,18 +251,25 @@ impl SkillsCeoApp {
         self.prompts.edit_session += 1;
         self.prompts.editor = match next {
             PromptRoute::Browse | PromptRoute::Close => None,
-            PromptRoute::New => Some(PromptEditor::default()),
-            PromptRoute::NewTemplate => Some(PromptEditor {
-                is_template: true,
-                ..Default::default()
-            }),
+            PromptRoute::New | PromptRoute::NewTemplate => {
+                Some(PromptEditor::blank(next == PromptRoute::NewTemplate))
+            }
             PromptRoute::Edit(index) => Some(PromptEditor {
                 original: Some(index),
+                name: self.prompts.files[index]
+                    .path
+                    .file_name()
+                    .unwrap_or_default()
+                    .to_string_lossy()
+                    .into_owned(),
+                description: self.prompts.files[index].prompt.description.clone(),
                 body: self.prompts.files[index].prompt.body.clone(),
                 is_template: self.prompts.is_template(index),
+                ..Default::default()
             }),
             PromptRoute::LoadTemplate(index) => Some(PromptEditor {
                 body: self.prompts.files[index].prompt.body.clone(),
+                focus_name: true,
                 ..Default::default()
             }),
         };
@@ -234,44 +280,64 @@ impl SkillsCeoApp {
         }
     }
 
-    /// 打开命名表单。`after` 为保存或放弃后要执行的导航。
-    pub fn name_prompt(&mut self, after: Option<PromptRoute>) {
-        let original = self.prompts.original();
-        self.dialog = Some(Dialog::PromptName(PromptSaveForm {
-            name: original
-                .and_then(|file| file.path.file_name())
-                .map(|s| s.to_string_lossy().into_owned())
-                .unwrap_or_default(),
-            description: original
-                .map(|f| f.prompt.description.clone())
-                .unwrap_or_default(),
-            after,
-            error: None,
-            focus: true,
-        }));
-    }
-
-    /// 提交命名表单。`form` 为文件名和描述，`context` 用于后续导航。
-    pub fn save_named_prompt(
-        &mut self,
-        form: &PromptSaveForm,
-        context: &egui::Context,
-    ) -> Result<(), String> {
-        let index = self
-            .prompts
-            .save(&form.name, &form.description)
-            .map_err(|error| self.prompt_error(&error))?;
-        self.switch_prompt(form.after.unwrap_or(PromptRoute::Edit(index)), context);
+    /// 保存表单并执行后续导航。`after` 为可选目标，`context` 为窗口上下文。
+    pub fn save_prompt(&mut self, after: Option<PromptRoute>, context: &egui::Context) {
+        if self.is_removing_prompt() {
+            return;
+        }
+        let Some(editor) = self.prompts.editor.as_ref() else {
+            return;
+        };
+        let error = if let Some(key) = editor.name_error() {
+            Some(self.text(key).to_owned())
+        } else {
+            self.prompts
+                .save()
+                .err()
+                .map(|error| self.prompt_error(&error))
+        };
+        if let Some(error) = error {
+            if let Some(editor) = &mut self.prompts.editor {
+                editor.error = Some(error);
+                editor.focus_name = true;
+            }
+            return;
+        }
+        if let Some(next) = after {
+            self.switch_prompt(next, context);
+        }
         self.notify(self.text(Text::Saved).into(), false);
-        Ok(())
     }
 
-    /// 删除文件；删除正在编辑的文件时打开空白编辑器。`index` 为文件下标，`context` 为窗口上下文。
+    /// 判断是否有提示词文件正在删除。
+    pub fn is_removing_prompt(&self) -> bool {
+        matches!(self.file_operation_status(), Some(Text::DeletingPrompt))
+    }
+
+    /// 在后台核对并删除文件。`index` 为已确认的文件下标，`context` 用于通知完成。
     pub fn remove_prompt(&mut self, index: usize, context: &egui::Context) {
-        if let Err(error) = self.prompts.documents.remove(&self.prompts.files[index]) {
+        if self.is_busy() {
+            return;
+        }
+        let Some(file) = self.prompts.files.get(index).cloned() else {
+            return;
+        };
+        self.start_operation(Text::DeletingPrompt, context, move || {
+            let result = PromptStore::remove(&file);
+            super::file_operations::Outcome::PromptRemoval(file.path, result)
+        });
+    }
+
+    /// 同步已删除的文件和当前草稿。`path` 为原路径，`result` 为后台核对及删除结果。
+    pub(super) fn finish_prompt_removal(&mut self, path: &Path, result: io::Result<()>) {
+        if let Err(error) = result {
             self.notify(self.prompt_error(&error), true);
             return;
         }
+        self.notify(self.text(Text::LocationDeleted).into(), false);
+        let Some(index) = self.prompts.files.iter().position(|f| f.path == path) else {
+            return;
+        };
         self.prompts.files.remove(index);
         let current = self
             .prompts
@@ -290,7 +356,8 @@ impl SkillsCeoApp {
         };
         self.prompts.reindex();
         if deleted {
-            self.switch_prompt(PromptRoute::New, context);
+            self.prompts.edit_session += 1;
+            self.prompts.editor = Some(PromptEditor::blank(false));
         }
     }
 
@@ -309,10 +376,13 @@ impl SkillsCeoApp {
         self.notify(self.text(Text::Copied).into(), false);
     }
 
-    /// 把当前正文和模板标记转为未保存的新稿，原文件保持不变。
+    /// 复制正文、描述和模板标记，并聚焦新稿名称。
     pub fn duplicate_prompt(&mut self) {
         if let Some(editor) = &mut self.prompts.editor {
             editor.original = None;
+            editor.name.clear();
+            editor.focus_name = true;
+            editor.error = None;
             self.prompts.edit_session += 1;
         }
     }

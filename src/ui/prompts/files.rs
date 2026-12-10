@@ -81,7 +81,11 @@ pub(super) fn sidebar(app: &mut SkillsCeoApp, ui: &mut egui::Ui) -> Option<Promp
                 })
                 .body(|ui| {
                     if draft == Some(template) {
-                        row(ui, app.text(Text::UntitledPrompt), true, dirty, false, app);
+                        let name = editor
+                            .map(|e| e.name.trim())
+                            .filter(|name| !name.is_empty())
+                            .unwrap_or(app.text(Text::UntitledPrompt));
+                        row(ui, name, true, dirty, false, app);
                     }
                     if group.is_empty() && draft != Some(template) {
                         ui.weak(app.text(if template {

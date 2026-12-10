@@ -194,8 +194,13 @@ impl SkillsCeoApp {
     }
 
     /// 移除目录。`role` 为用途，`index` 为列表位置，`context` 为刷新上下文。
-    pub fn remove_directory(&mut self, role: DirectoryRole, index: usize, context: &egui::Context) {
-        if self.is_file_operation_running() || index >= self.preferences.directories(role).len() {
+    pub(super) fn remove_directory(
+        &mut self,
+        role: DirectoryRole,
+        index: usize,
+        context: &egui::Context,
+    ) {
+        if self.is_busy() || index >= self.preferences.directories(role).len() {
             return;
         }
         if role == DirectoryRole::Skills && index == 0 {

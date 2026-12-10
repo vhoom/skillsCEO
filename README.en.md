@@ -112,7 +112,7 @@ Skill instructions.
 
 Search the skill library and combine filters for source, group, tag, and favorites. The status bar has Select all and Invert selection; with several skills selected you can set tags or add them to groups, projects, or agents in one step.
 
-Click a skill name to see its document and path. Each skill group header shows edit, add to project, copy to folder, and remove actions. [Library and organization](docs/02-library-collections.md)
+Click a skill name to view its document and path. The group header lets you edit the group, apply or unapply its skills for an agent, copy them to a folder, or remove the group. [Library and organization](docs/02-library-collections.md)
 
 ### 3. Add to an agent or project
 
@@ -138,7 +138,7 @@ Prompts are stored in `prompts/` in the data directory and templates in `prompt-
 | --- | --- |
 | `Ctrl+F` | Focus the search box in the skill library or prompt browser |
 | `Esc` | Clear the query when the search box is focused, or close the open dialog |
-| `Ctrl+S` | Open the save dialog in the prompt editor |
+| `Ctrl+S` | Save the filename, description and prompt text from the editor |
 | `Enter` | Confirm dialogs that have a default action, or add a tag |
 
 On macOS use the matching `Command` shortcuts.

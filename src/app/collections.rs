@@ -148,7 +148,7 @@ impl SkillsCeoApp {
     }
 
     /// 移除集合并清理对应的筛选。`kind` 为集合类型，`index` 为集合下标。
-    pub fn remove_collection(&mut self, kind: CollectionKind, index: usize) {
+    pub(super) fn remove_collection(&mut self, kind: CollectionKind, index: usize) {
         if index >= self.collections(kind).len() {
             return;
         }
@@ -168,8 +168,25 @@ impl SkillsCeoApp {
         }
     }
 
-    /// 一次保存集合成员变更。`kind` 为集合类型，`index` 为集合下标，`hashes` 为技能哈希，`member` 指定加入或移除。
+    /// 加入成员或请求确认移出。`kind` 为集合类型，`index` 为集合下标，`hashes` 为技能哈希，`member` 表示加入。
     pub fn set_collection_members(
+        &mut self,
+        kind: CollectionKind,
+        index: usize,
+        hashes: &[String],
+        member: bool,
+    ) {
+        if member {
+            self.update_collection_members(kind, index, hashes, true);
+        } else if let Some(collection) = self.collections(kind).get(index) {
+            self.dialog = Some(super::Dialog::RemovePreference(
+                super::PreferenceRemoval::Members(kind, collection.name.clone(), hashes.into()),
+            ));
+        }
+    }
+
+    /// 保存成员关系。`kind` 为集合类型，`index` 为集合下标，`hashes` 为技能哈希，`member` 指定加入或移除。
+    pub(super) fn update_collection_members(
         &mut self,
         kind: CollectionKind,
         index: usize,

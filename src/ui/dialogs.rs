@@ -1,12 +1,12 @@
 use super::{
-    dialog_buttons::{cancel_clicked, default_clicked, take_enter},
+    dialog_buttons::default_clicked,
     directory_name,
     theme::{Palette, metrics},
     widgets,
 };
 use crate::{
-    app::{Dialog, SkillsCeoApp},
-    domain::{catalog::Skill, locale::Text},
+    app::{Dialog, PreferenceRemoval, SkillsCeoApp},
+    domain::locale::Text,
     infrastructure::removal::RemovalKind,
 };
 use eframe::egui::{self, RichText};
@@ -18,13 +18,14 @@ pub fn render(app: &mut SkillsCeoApp, context: &egui::Context) {
             Dialog::DirectoryName(_)
             | Dialog::Group(_)
             | Dialog::NewProjectFolder { .. }
-            | Dialog::PromptName(_)
+            | Dialog::UnsavedPrompt(_)
             | Dialog::AgentReminder(_) => 440.0,
             Dialog::DeleteLocation(_)
             | Dialog::DeleteSkills(_)
             | Dialog::DeleteProjectSkill(_)
             | Dialog::DeleteJunctions(_)
             | Dialog::ConfirmAgentRemoval(_)
+            | Dialog::RemovePreference(_)
             | Dialog::ReleaseChoice(_)
             | Dialog::RemovePrompt(_) => 580.0,
             _ => 780.0,
@@ -63,7 +64,7 @@ pub fn render(app: &mut SkillsCeoApp, context: &egui::Context) {
                             app.dialog = None;
                         }
                     }
-                    Dialog::PromptName(form) => super::prompts::filename(app, ui, form),
+                    Dialog::UnsavedPrompt(next) => super::prompts::unsaved(app, ui, next),
                     Dialog::ReadPrompt(index) => {
                         let prompt = &app.prompts.files[index].prompt;
                         widgets::card_title(ui, &prompt.title);
@@ -85,12 +86,43 @@ pub fn render(app: &mut SkillsCeoApp, context: &egui::Context) {
                             }
                         });
                     }
+                    Dialog::RemovePreference(removal) => {
+                        widgets::heading(ui, &removal.heading(app.preferences.locale));
+                        ui.add(egui::Label::new(RichText::new(removal.name()).strong()).wrap());
+                        match &removal {
+                            PreferenceRemoval::Directory(_, entry) => {
+                                ui.add(egui::Label::new(&entry.path).wrap().selectable(true));
+                            }
+                            PreferenceRemoval::Members(_, _, hashes) => {
+                                let names: std::collections::HashMap<_, _> = app
+                                    .skills
+                                    .iter()
+                                    .map(|s| (s.hash.as_str(), s.name.as_str()))
+                                    .collect();
+                                egui::ScrollArea::vertical()
+                                    .max_height(context.content_rect().height() * 0.4)
+                                    .show(ui, |ui| {
+                                        for id in hashes.iter() {
+                                            ui.add(
+                                                egui::Label::new(
+                                                    names.get(id.as_str()).copied().unwrap_or(id),
+                                                )
+                                                .wrap(),
+                                            );
+                                        }
+                                    });
+                            }
+                            _ => {}
+                        }
+                        if confirm_removal(app, ui, Text::Remove) {
+                            app.apply_preference_removal(removal, context);
+                        }
+                    }
                     Dialog::RemovePrompt(index) => {
                         ui.heading(app.text(Text::DeletePromptFile));
                         ui.label(app.prompts.files[index].path.display().to_string());
-                        if confirm_delete(app, ui) {
+                        if confirm_removal(app, ui, Text::Delete) {
                             app.remove_prompt(index, context);
-                            app.dialog = None;
                         }
                     }
                     Dialog::ProjectInstructions(form) => {
@@ -109,7 +141,7 @@ pub fn render(app: &mut SkillsCeoApp, context: &egui::Context) {
                             )
                             .wrap(),
                         );
-                        if confirm_delete(app, ui) {
+                        if confirm_removal(app, ui, Text::Delete) {
                             app.remove_project_skill(removal, context);
                         }
                     }
@@ -126,7 +158,7 @@ pub fn render(app: &mut SkillsCeoApp, context: &egui::Context) {
                             )
                             .wrap(),
                         );
-                        if confirm_delete(app, ui) {
+                        if confirm_removal(app, ui, Text::Delete) {
                             app.remove_location(removal, context);
                         }
                     }
@@ -155,7 +187,7 @@ pub fn render(app: &mut SkillsCeoApp, context: &egui::Context) {
                                     );
                                 }
                             });
-                        if confirm_delete(app, ui) {
+                        if confirm_removal(app, ui, Text::Delete) {
                             app.remove_skills(entries, context);
                         }
                     }
@@ -182,7 +214,7 @@ pub fn render(app: &mut SkillsCeoApp, context: &egui::Context) {
                                     ));
                                 }
                             });
-                        if confirm_delete(app, ui) {
+                        if confirm_removal(app, ui, Text::Delete) {
                             app.remove_junctions(entries, context);
                         }
                     }
@@ -204,7 +236,7 @@ pub fn render(app: &mut SkillsCeoApp, context: &egui::Context) {
                                     );
                                 }
                             });
-                        if confirm_delete(app, ui) {
+                        if confirm_removal(app, ui, Text::Delete) {
                             app.confirm_agent_request(request, context);
                         }
                     }
@@ -221,7 +253,7 @@ pub fn render(app: &mut SkillsCeoApp, context: &egui::Context) {
                     Dialog::Details(id) => {
                         if let Some(skill) = app.skills.iter().find(|skill| skill.id == id).cloned()
                         {
-                            details(app, ui, &skill);
+                            super::skill_details::show(app, ui, &skill);
                         } else {
                             app.dialog = None;
                         }
@@ -336,95 +368,34 @@ pub fn render(app: &mut SkillsCeoApp, context: &egui::Context) {
     }
 }
 
-/// 绘制删除确认按钮。`app` 保存弹窗状态，`ui` 为确认区域。
-fn confirm_delete(app: &mut SkillsCeoApp, ui: &mut egui::Ui) -> bool {
+/// 确认或取消待执行操作。`app` 保存弹窗状态，`ui` 为确认区域，`verb` 为确认按钮文字。
+fn confirm_removal(app: &mut SkillsCeoApp, ui: &mut egui::Ui, verb: Text) -> bool {
     ui.add_space(8.0);
-    ui.horizontal(|ui| {
-        if cancel_clicked(ui, app.text(Text::Cancel)) {
-            app.dialog = None;
-            return false;
-        }
-        default_clicked(
-            ui.button(RichText::new(app.text(Text::Delete)).color(ui.visuals().error_fg_color))
-                .on_hover_text("Enter"),
-        )
-    })
-    .inner
-}
-
-/// `app` 接收详情动作，`ui` 为模态容器，`skill` 是只读技能快照。
-fn details(app: &mut SkillsCeoApp, ui: &mut egui::Ui, skill: &Skill) {
-    ui.horizontal_wrapped(|ui| {
-        ui.label(
-            RichText::new(&skill.name)
-                .size(metrics::PAGE_TITLE)
-                .strong(),
+    let enabled = !app.is_busy()
+        || matches!(
+            &app.dialog,
+            Some(Dialog::RemovePreference(
+                PreferenceRemoval::Collection(..)
+                    | PreferenceRemoval::Members(..)
+                    | PreferenceRemoval::Favorite { .. }
+            ))
         );
-        widgets::directory_kind(ui, app.preferences.locale, &skill.directory_kind);
-        widgets::skill_badge(
-            ui,
-            skill.source.label(app.preferences.locale),
-            widgets::SkillBadge::Source,
-        );
-        for group in app
-            .preferences
-            .groups
-            .iter()
-            .filter(|group| group.skill_ids.contains(&skill.hash))
-        {
-            widgets::group_badge(ui, group);
-        }
-        for tag in app
-            .preferences
-            .tags
-            .iter()
-            .filter(|tag| tag.skill_ids.contains(&skill.hash))
-        {
-            widgets::skill_badge(ui, &tag.name, widgets::SkillBadge::UserTag);
-        }
-        widgets::right_label(ui, "SKILL.md");
-    });
-    ui.label(RichText::new(&skill.description).color(Palette::of(ui).muted));
-    ui.add_space(8.0);
-    ui.label(
-        RichText::new(skill.path.to_string_lossy())
-            .small()
-            .monospace()
-            .color(Palette::of(ui).muted),
-    );
-    ui.separator();
-    ui.label(RichText::new(app.text(Text::SkillDocument)).strong());
-    let height = (ui.ctx().content_rect().height() - 340.0).clamp(160.0, 500.0);
-    let document = egui::ScrollArea::vertical()
-        .id_salt("skill_document")
-        .max_height(height)
-        .show(ui, |ui| {
-            let mut document = skill.markdown.as_ref();
-            // &str 的 TextBuffer 是只读，仍允许选择和复制原文。
-            ui.add(
-                egui::TextEdit::multiline(&mut document)
-                    .font(egui::TextStyle::Monospace)
-                    .desired_width(f32::INFINITY),
-            )
+    let (confirm, cancel) = ui
+        .with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            let confirm = ui
+                .add_enabled(
+                    enabled,
+                    egui::Button::new(
+                        RichText::new(app.text(verb)).color(ui.visuals().error_fg_color),
+                    ),
+                )
+                .clicked();
+            let cancel = default_clicked(ui.button(app.text(Text::Cancel)).on_hover_text("Esc"));
+            (confirm, cancel)
         })
         .inner;
-    ui.add_space(12.0);
-    ui.horizontal(|ui| {
-        if widgets::primary(ui, app.text(Text::Copy)).clicked() {
-            ui.ctx().copy_text(skill.markdown.to_string());
-            app.notify(app.text(Text::Copied).into(), false);
-        }
-        if ui.button(app.text(Text::OpenFile)).clicked()
-            && let Err(error) = crate::infrastructure::directories::open(&skill.path)
-        {
-            app.notify(format!("{}: {error}", app.text(Text::OpenFailed)), true);
-        }
-        if default_clicked(
-            ui.button(app.text(Text::Close))
-                .on_hover_text("Enter / Esc"),
-        ) || (document.has_focus() && take_enter(ui.ctx()))
-        {
-            app.dialog = None;
-        }
-    });
+    if confirm || cancel {
+        app.dialog = None;
+    }
+    confirm && !cancel
 }

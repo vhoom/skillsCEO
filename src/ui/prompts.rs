@@ -1,7 +1,7 @@
 mod editor;
-mod filename;
 mod files;
-pub(super) use filename::show as filename;
+mod form;
+pub(super) use form::unsaved;
 
 use super::{theme::Palette, widgets};
 use crate::infrastructure::prompts::PromptFile;
@@ -20,6 +20,9 @@ enum CardAction {
 
 /// 绘制提示词模式及当前视图。`app` 为应用状态，`ui` 为页面容器。
 pub fn render(app: &mut SkillsCeoApp, ui: &mut egui::Ui) {
+    if app.is_removing_prompt() {
+        ui.disable();
+    }
     let locale = app.preferences.locale;
     if app.prompts.editor.is_some() {
         editor::show(app, ui);

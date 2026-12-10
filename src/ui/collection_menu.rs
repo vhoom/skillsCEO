@@ -35,37 +35,50 @@ pub(super) fn agent_targets(
     let locale = app.preferences.locale;
     let add = locale.text(Text::AgentBatchAdd);
     let remove = locale.text(Text::AgentBatchRemove);
-    let actions_width = widgets::button_width(ui, add)
-        + widgets::button_width(ui, remove)
-        + ui.spacing().item_spacing.x * 2.0;
-    ui.set_min_width(160.0 + actions_width);
+    ui.set_min_width(272.0);
     let mut chosen = None;
     for agent in &app.preferences.agent_directories {
         let state = app.agent_add_state(skills, agent);
-        let mixed = matches!(state, AgentAddState::Mixed);
-        ui.horizontal(|ui| {
-            let width = if mixed {
-                ui.available_width() - actions_width
-            } else {
-                ui.available_width()
-            };
-            let clicked = super::agent_button::show(ui, agent, width, state, locale).clicked();
-            let action = if clicked && !mixed {
-                Some(AgentAction::Toggle)
-            } else if mixed && ui.button(add).clicked() {
-                Some(AgentAction::Add)
-            } else {
-                None
-            };
-            let remove_clicked = mixed && ui.button(remove).clicked();
-            if let Some(action) = action.or(remove_clicked.then_some(AgentAction::Remove)) {
-                chosen = Some(AgentSelection {
-                    agent: agent.clone(),
-                    state,
-                    action,
-                });
-            }
-        });
+        let (_, action) = egui::Sides::new()
+            .height(metrics::CONTROL_HEIGHT)
+            .shrink_left()
+            .show(
+                ui,
+                |ui| {
+                    ui.add(widgets::truncated_label(&agent.name))
+                        .on_hover_text(&agent.path);
+                },
+                |ui| {
+                    let mixed = matches!(state, AgentAddState::Mixed);
+                    let applied = matches!(state, AgentAddState::Added);
+                    let mut action = None;
+                    if (applied || mixed) && ui.button(remove).clicked() {
+                        action = Some(AgentAction::Remove);
+                    }
+                    if !applied {
+                        let enabled = mixed || matches!(state, AgentAddState::Ready);
+                        let hint = state
+                            .reason()
+                            .map_or(agent.path.as_str(), |key| locale.text(key));
+                        if ui
+                            .add_enabled(enabled, egui::Button::new(add))
+                            .on_hover_text(hint)
+                            .on_disabled_hover_text(hint)
+                            .clicked()
+                        {
+                            action = Some(AgentAction::Add);
+                        }
+                    }
+                    action
+                },
+            );
+        if let Some(action) = action {
+            chosen = Some(AgentSelection {
+                agent: agent.clone(),
+                state,
+                action,
+            });
+        }
     }
     if chosen.is_some() {
         ui.close();
@@ -214,5 +227,8 @@ pub(super) fn entries(
     }
     if let Some((index, member)) = change {
         app.set_collection_members(kind, index, hashes, member);
+        if !member {
+            ui.close();
+        }
     }
 }

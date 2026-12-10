@@ -53,18 +53,20 @@ impl SkillsCeoApp {
         }
         let mut added = false;
         let mut vacant = false;
+        let mut unavailable = AgentAddState::CheckTarget;
         for skill in skills {
             match self.agent_destinations.status(agent, skill) {
                 Some(DestinationStatus::Added(_)) => added = true,
                 Some(DestinationStatus::Vacant) => vacant = true,
-                Some(DestinationStatus::Conflict) => return AgentAddState::Occupied,
-                None => return AgentAddState::CheckTarget,
+                Some(DestinationStatus::Conflict) => unavailable = AgentAddState::Occupied,
+                None => {}
             }
         }
         match (added, vacant) {
             (true, true) => AgentAddState::Mixed,
             (true, false) => AgentAddState::Added,
-            _ => AgentAddState::Ready,
+            (false, true) => AgentAddState::Ready,
+            (false, false) => unavailable,
         }
     }
 

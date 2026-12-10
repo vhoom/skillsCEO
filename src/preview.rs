@@ -32,7 +32,7 @@ pub struct PreviewCapture {
 }
 
 /// 固定画面列表覆盖两种语言、昼夜主题、最小窗口和技能详情。
-const SCENES: [&str; 34] = [
+const SCENES: [&str; 35] = [
     "01-tag-manager-light-zh",
     "02-library-dark-en",
     "03-settings-light-zh",
@@ -67,6 +67,7 @@ const SCENES: [&str; 34] = [
     "32-prompts-light-zh",
     "33-about-light-zh",
     "34-prompt-editor-zh",
+    "35-new-prompt-narrow-dark-en",
 ];
 
 impl PreviewCapture {
@@ -118,11 +119,11 @@ impl PreviewCapture {
             context.send_viewport_cmd(egui::ViewportCommand::Close);
             return;
         }
-        let english = matches!(self.scene, 1 | 3 | 4 | 13 | 14 | 17 | 25 | 28 | 30);
+        let english = matches!(self.scene, 1 | 3 | 4 | 13 | 14 | 17 | 25 | 28 | 30 | 34);
         let dark = if self.scene == 6 {
             context.system_theme().unwrap_or(egui::Theme::Light) == egui::Theme::Dark
         } else {
-            matches!(self.scene, 1 | 3 | 13 | 17 | 25 | 28 | 30)
+            matches!(self.scene, 1 | 3 | 13 | 17 | 25 | 28 | 30 | 34)
         };
         app.preferences.locale = if english { Locale::EnUs } else { Locale::ZhCn };
         app.preferences.theme = if self.scene == 6 {
@@ -135,7 +136,7 @@ impl PreviewCapture {
         theme::set_mode(context, app.preferences.theme);
         app.page = if self.scene == 32 {
             Page::Settings
-        } else if matches!(self.scene, 31 | 33) {
+        } else if matches!(self.scene, 31 | 33 | 34) {
             Page::Prompts
         } else if matches!(self.scene, 29 | 30) {
             Page::Import
@@ -162,13 +163,19 @@ impl PreviewCapture {
             _ => SettingsPage::General,
         };
         if self.settled_frames == 0 {
-            if matches!(self.scene, 31 | 33) {
+            if matches!(self.scene, 31 | 33 | 34) {
                 app.open_prompts();
             }
-            if self.scene == 33
-                && let Some(&index) = app.prompts.order.first()
-            {
-                app.navigate_prompt(crate::app::PromptRoute::Edit(index), context);
+            if matches!(self.scene, 33 | 34) {
+                let route = app
+                    .prompts
+                    .order
+                    .first()
+                    .filter(|_| self.scene == 33)
+                    .map_or(crate::app::PromptRoute::New, |&i| {
+                        crate::app::PromptRoute::Edit(i)
+                    });
+                app.switch_prompt(route, context);
             }
             app.tag_manager_open = self.scene == 0;
             app.tag_name_input.clear();
@@ -229,7 +236,7 @@ impl PreviewCapture {
                 None
             };
             context.send_viewport_cmd(egui::ViewportCommand::InnerSize(
-                if matches!(self.scene, 4 | 14 | 26) {
+                if matches!(self.scene, 4 | 14 | 26 | 34) {
                     egui::Vec2::from(window::MIN_SIZE)
                 } else {
                     egui::Vec2::from(window::DEFAULT_SIZE)
@@ -248,7 +255,7 @@ impl PreviewCapture {
             self.settled_frames += 1;
         }
         if self.settled_frames >= 8 && !self.requested {
-            let size = if matches!(self.scene, 4 | 14 | 26) {
+            let size = if matches!(self.scene, 4 | 14 | 26 | 34) {
                 window::MIN_SIZE
             } else {
                 window::DEFAULT_SIZE

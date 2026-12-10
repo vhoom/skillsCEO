@@ -46,7 +46,7 @@ pub fn render(app: &mut SkillsCeoApp, ui: &mut egui::Ui) {
         .width(POPUP_WIDTH)
         .frame(frame)
         .show(|ui| panel(app, ui, focus_input));
-    app.tag_manager_open = open;
+    app.tag_manager_open = open && app.dialog.is_none();
 }
 
 /// `app` 提供标签和输入状态，`ui` 为展开区域，`focus_input` 控制首次聚焦。
@@ -123,7 +123,7 @@ fn tag_list(app: &mut SkillsCeoApp, ui: &mut egui::Ui) {
             });
         });
     if let Some(index) = remove {
-        app.remove_collection(CollectionKind::Tag, index);
+        app.confirm_collection_removal(CollectionKind::Tag, index);
     }
 }
 

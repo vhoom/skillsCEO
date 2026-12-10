@@ -14,7 +14,6 @@ use members::MemberList;
 /// 分组卡片上触发的操作。
 enum Action {
     Edit,
-    AddToProject(usize),
     ApplyToAgent(collection_menu::AgentSelection),
     CopyToFolder,
     Details(String),
@@ -86,14 +85,6 @@ pub fn render(app: &mut SkillsCeoApp, ui: &mut egui::Ui, frame: &eframe::Frame) 
                     }
                 }
             }
-            Action::AddToProject(project) => {
-                match members.documents(&app.preferences.groups[index].skill_ids) {
-                    Ok(paths) => app.add_to_project(project, paths, ui.ctx()),
-                    Err(id) => {
-                        app.notify(format!("{} · {id}", app.text(Text::SkillUnavailable)), true)
-                    }
-                }
-            }
             Action::CopyToFolder => {
                 match members.documents(&app.preferences.groups[index].skill_ids) {
                     Ok(paths) => {
@@ -115,7 +106,7 @@ pub fn render(app: &mut SkillsCeoApp, ui: &mut egui::Ui, frame: &eframe::Frame) 
             Action::RemoveMember(id) => {
                 app.set_collection_members(CollectionKind::Group, index, &[id], false);
             }
-            Action::RemoveGroup => app.remove_collection(CollectionKind::Group, index),
+            Action::RemoveGroup => app.confirm_collection_removal(CollectionKind::Group, index),
         }
     }
 }
@@ -163,23 +154,6 @@ fn header(
                             egui::Button::new(locale.text(Text::CopyToFolder)),
                         )
                         .clicked();
-                    let project = ui
-                        .menu_button(locale.text(Text::AddProject), |ui| {
-                            ui.set_width(200.0);
-                            egui::ScrollArea::vertical()
-                                .max_height(230.0)
-                                .show(ui, |ui| {
-                                    collection_menu::project_targets(
-                                        ui,
-                                        &app.preferences.projects,
-                                        locale,
-                                        can_copy && !group.skill_ids.is_empty(),
-                                    )
-                                })
-                                .inner
-                        })
-                        .inner
-                        .flatten();
                     let agent = ui
                         .add_enabled_ui(!group.skill_ids.is_empty(), |ui| {
                             ui.menu_button(locale.text(Text::ApplyToAgents), |ui| {
@@ -209,10 +183,8 @@ fn header(
                         Some(Action::CopyToFolder)
                     } else if remove {
                         Some(Action::RemoveGroup)
-                    } else if let Some(selection) = agent {
-                        Some(Action::ApplyToAgent(selection))
                     } else {
-                        project.map(Action::AddToProject)
+                        agent.map(Action::ApplyToAgent)
                     }
                 },
             );

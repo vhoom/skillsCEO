@@ -13,6 +13,22 @@ pub enum Locale {
 }
 
 impl Locale {
+    /// 格式化提示词统计。 `chars` 为字符数，`lines` 为可编辑行数。
+    pub fn prompt_stats(self, chars: usize, lines: usize) -> String {
+        match self {
+            Self::ZhCn => format!("{chars} 字 · {lines} 行"),
+            Self::EnUs => format!(
+                "{chars} {} · {lines} {}",
+                if chars == 1 {
+                    "character"
+                } else {
+                    "characters"
+                },
+                if lines == 1 { "line" } else { "lines" }
+            ),
+        }
+    }
+
     /// 返回地区语言自称，不依赖当前界面语言。
     pub fn label(self) -> &'static str {
         match self {
@@ -204,7 +220,7 @@ pub enum Text {
     Close,
     Copy,
     Copied,
-    SkillDocument,
+    CopySkillDocument,
     Create,
     GroupName,
     Description,
@@ -212,6 +228,12 @@ pub enum Text {
     EditGroup,
     RequiredDescription,
     RemoveGroup,
+    ConfirmRemoveGroup,
+    ConfirmRemoveTag,
+    ConfirmGroupMembers,
+    ConfirmTagMembers,
+    ConfirmDirectoryRemoval,
+    ConfirmUnfavorite,
     EmptyGroups,
     SkillUnavailable,
     NewTagHint,
@@ -246,7 +268,10 @@ pub enum Text {
     SortSize,
     Ascending,
     Descending,
-    SavePromptFile,
+    EditPrompt,
+    SavePromptChanges,
+    OptionalDescription,
+    PromptContent,
     EmptyPrompts,
     ReadPrompt,
     CopyPrompt,
@@ -259,7 +284,6 @@ pub enum Text {
     MoreActions,
     DuplicatePrompt,
     OpenPromptFolder,
-    PromptStats,
     PromptUnsaved,
     PromptSaved,
     PromptNewDraft,
@@ -268,6 +292,7 @@ pub enum Text {
     PromptFileError,
     PromptChanged,
     DeletePromptFile,
+    DeletingPrompt,
     EmptyCollections,
     CollectionHint,
     NoAgents,
@@ -412,11 +437,11 @@ impl Text {
             ),
             ToggleAgentSkills => ("正在更新 agents 技能…", "Updating agent skills…"),
             AgentMixed => (
-                "所选技能部分已添加，请使用右侧的添加或删除。",
-                "Some selected skills are already added. Use Add or Remove.",
+                "部分技能已应用。可补齐其余技能，也可取消已应用的技能。",
+                "Some skills are applied. Apply the rest or unapply the installed skills.",
             ),
-            AgentBatchAdd => ("添加", "Add"),
-            AgentBatchRemove => ("删除", "Remove"),
+            AgentBatchAdd => ("应用", "Apply"),
+            AgentBatchRemove => ("取消应用", "Unapply"),
             SoleCopyTitle => (
                 "删除唯一的技能副本？",
                 "Delete the only copy of this skills?",
@@ -571,7 +596,7 @@ impl Text {
             Close => ("关闭", "Close"),
             Copy => ("复制原文", "Copy document"),
             Copied => ("已复制到剪贴板", "Copied to clipboard"),
-            SkillDocument => ("技能文档", "Skills document"),
+            CopySkillDocument => ("复制原文", "Copy document"),
             Create => ("创建", "Create"),
             GroupName => ("组名", "Group name"),
             Description => ("描述", "Description"),
@@ -579,6 +604,27 @@ impl Text {
             EditGroup => ("编辑技能组", "Edit skills group"),
             RequiredDescription => ("请填写组描述。", "Enter a group description."),
             RemoveGroup => ("移除技能组", "Remove group"),
+            ConfirmRemoveGroup => (
+                "移除技能组并解除成员关联？",
+                "Remove this group and its memberships?",
+            ),
+            ConfirmRemoveTag => (
+                "移除标签并解除技能关联？",
+                "Remove this tag from the library and its skills?",
+            ),
+            ConfirmGroupMembers => (
+                "从技能组移出 {count} 个技能？",
+                "Remove from this group? ({count} selected)",
+            ),
+            ConfirmTagMembers => (
+                "为 {count} 个技能移除此标签？",
+                "Remove this tag from the selection? ({count} selected)",
+            ),
+            ConfirmDirectoryRemoval => (
+                "从设置中移除此目录？",
+                "Remove this directory from settings?",
+            ),
+            ConfirmUnfavorite => ("从收藏中移除此技能？", "Remove this skill from favorites?"),
             EmptyGroups => ("暂无技能组", "No skills groups"),
             SkillUnavailable => ("技能不可用", "Skills unavailable"),
             NewTagHint => ("输入标签名，按回车添加", "Type a tag and press Enter"),
@@ -625,7 +671,10 @@ impl Text {
             SortSize => ("大小", "Size"),
             Ascending => ("升序", "Ascending"),
             Descending => ("降序", "Descending"),
-            SavePromptFile => ("保存提示词", "Save prompt"),
+            EditPrompt => ("编辑提示词", "Edit prompt"),
+            SavePromptChanges => ("保存提示词的修改？", "Save changes to this prompt?"),
+            OptionalDescription => ("描述（选填）", "Description (optional)"),
+            PromptContent => ("正文", "Prompt text"),
             EmptyPrompts => ("暂无提示词", "No prompts yet"),
             ReadPrompt => ("查看全文", "Read in full"),
             CopyPrompt => ("复制", "Copy"),
@@ -638,10 +687,6 @@ impl Text {
             MoreActions => ("更多操作", "More actions"),
             DuplicatePrompt => ("创建副本", "Duplicate"),
             OpenPromptFolder => ("打开所在文件夹", "Show in folder"),
-            PromptStats => (
-                "{chars} 字 · {lines} 行",
-                "{chars} characters · {lines} lines",
-            ),
             PromptUnsaved => ("未保存", "Unsaved"),
             PromptSaved => ("已保存", "Saved"),
             PromptNewDraft => ("新草稿", "New draft"),
@@ -653,6 +698,7 @@ impl Text {
                 "The file changed on disk. Copy any draft you want to keep, then reopen it.",
             ),
             DeletePromptFile => ("删除这个文件？", "Delete this file?"),
+            DeletingPrompt => ("正在删除提示词文件…", "Deleting prompt file…"),
             EmptyCollections => ("暂无内容", "No items"),
             CollectionHint => (
                 "在技能卡片上添加成员。",

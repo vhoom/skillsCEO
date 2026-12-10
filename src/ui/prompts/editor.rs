@@ -1,7 +1,7 @@
-//! 左侧资源管理器，右侧标签栏、正文和状态栏。
+//! 文件导航、提示词表单与正文编辑区。
 
 use crate::{
-    app::{PromptRoute, SkillsCeoApp},
+    app::{PromptLibrary, PromptRoute, SkillsCeoApp},
     domain::locale::{Locale, Text},
     ui::{
         chrome,
@@ -22,62 +22,73 @@ enum EditorAction {
 
 /// 绘制共用的新建与编辑工作区。`app` 提供当前草稿，`ui` 为页面。
 pub(super) fn show(app: &mut SkillsCeoApp, ui: &mut egui::Ui) {
-    if app.prompts.editor.is_none() {
+    let Some(editor) = app.prompts.editor.as_ref() else {
         return;
-    }
+    };
     let locale = app.preferences.locale;
-    let mut next = chrome::index_pane(ui, "prompt_index", 248.0, |ui| {
+    let mut action = None;
+    let saved = editor.original.is_some();
+    let title = if saved {
+        Text::EditPrompt
+    } else if editor.is_template {
+        Text::NewTemplate
+    } else {
+        Text::NewPrompt
+    };
+    let name_error = editor.name_error();
+    chrome::page_header(ui, locale.text(title), |ui| {
+        action = tools(ui, locale, saved, name_error);
+    });
+    let index_width = (ui.available_width() * 0.21).clamp(180.0, 240.0);
+    let mut next = chrome::index_pane(ui, "prompt_index", index_width, |ui| {
         super::files::sidebar(app, ui)
     });
-    let mut action = None;
+    let active = app.dialog.is_none();
+    let body_id = ui.make_persistent_id(("prompt_body", app.prompts.edit_session));
     ui.push_id(app.prompts.edit_session, |ui| {
-        let palette = Palette::of(ui);
-        egui::Frame::new()
-            .fill(palette.surface)
-            .corner_radius(metrics::RADIUS)
-            .inner_margin(metrics::CARD_PADDING)
-            .show(ui, |ui| {
-                ui.set_min_width(ui.available_width());
-                let saved = app.prompts.original().is_some();
-                let dirty = app.prompts.dirty();
-                let title = app
-                    .prompts
-                    .original()
-                    .and_then(|file| file.path.file_name())
-                    .and_then(|name| name.to_str())
-                    .unwrap_or(locale.text(Text::UntitledPrompt))
-                    .to_owned();
-                let mut marked = app.prompts.editor.as_ref().is_some_and(|e| e.is_template);
-                let (_, (load, changed, tool)) = egui::Sides::new().shrink_left().show(
-                    ui,
-                    |ui| tab(ui, &title, dirty),
-                    |ui| {
-                        let tool = tools(ui, locale, saved);
-                        let changed =
-                            template_checkbox(ui, &mut marked, locale.text(Text::SetAsTemplate));
-                        ui.add_space(metrics::ROW_INSET.into());
-                        let load = super::files::template_picker(app, ui);
-                        (load, changed, tool)
-                    },
-                );
-                if load.is_some() {
-                    next = load;
-                }
-                action = tool;
-                if changed && let Err(error) = app.prompts.set_template(marked) {
-                    app.notify(app.prompt_error(&error), true);
-                }
-                let Some(editor) = &mut app.prompts.editor else {
-                    return;
-                };
-                ui.separator();
-                text_area(ui, &mut editor.body, locale.text(Text::PromptBody));
-                ui.separator();
-                status(ui, locale, &editor.body, saved, dirty);
-            });
+        widgets::card(ui).show(ui, |ui| {
+            ui.set_min_width(ui.available_width());
+            let editor = app.prompts.editor.as_mut().unwrap();
+            super::form::fields(ui, editor, locale, active, body_id);
+            ui.separator();
+            let mut marked = editor.is_template;
+            let (label, (load, changed)) = egui::Sides::new().shrink_left().show(
+                ui,
+                |ui| ui.strong(locale.text(Text::PromptContent)),
+                |ui| {
+                    if widgets::icon_button(ui, "copy", locale.text(Text::CopyPromptBody)).clicked()
+                    {
+                        action = Some(EditorAction::Copy);
+                    }
+                    let changed = ui
+                        .checkbox(&mut marked, locale.text(Text::SetAsTemplate))
+                        .changed();
+                    let load = super::files::template_picker(app, ui);
+                    (load, changed)
+                },
+            );
+            if load.is_some() {
+                next = load;
+            }
+            if changed && let Err(error) = app.prompts.set_template(marked) {
+                app.notify(app.prompt_error(&error), true);
+            }
+            let Some(editor) = &mut app.prompts.editor else {
+                return;
+            };
+            text_area(
+                ui,
+                &mut editor.body,
+                locale.text(Text::PromptBody),
+                body_id,
+                label.id,
+            );
+            status(ui, locale, &app.prompts);
+        });
     });
     let shortcut = egui::KeyboardShortcut::new(egui::Modifiers::COMMAND, egui::Key::S);
-    if app.dialog.is_none()
+    if ui.is_enabled()
+        && app.dialog.is_none()
         && !egui::Popup::is_any_open(ui.ctx())
         && ui.input_mut(|i| i.consume_shortcut(&shortcut))
     {
@@ -87,7 +98,7 @@ pub(super) fn show(app: &mut SkillsCeoApp, ui: &mut egui::Ui) {
         Some(EditorAction::Copy) => app.copy_prompt_draft(ui.ctx()),
         Some(EditorAction::Duplicate) => app.duplicate_prompt(),
         Some(EditorAction::OpenFolder) => app.open_prompt_folder(),
-        Some(EditorAction::Save) => app.name_prompt(None),
+        Some(EditorAction::Save) => app.save_prompt(None, ui.ctx()),
         Some(EditorAction::Back) => next = Some(PromptRoute::Browse),
         None => {}
     }
@@ -96,20 +107,21 @@ pub(super) fn show(app: &mut SkillsCeoApp, ui: &mut egui::Ui) {
     }
 }
 
-/// 绘制当前文件的标签，未保存时附加圆点。`ui` 为标签栏，`title` 为文件名，`dirty` 表示有未保存修改。
-fn tab(ui: &mut egui::Ui, title: &str, dirty: bool) {
-    let palette = Palette::of(ui);
-    ui.add(egui::Label::new(egui::RichText::new(title).strong().color(palette.text)).truncate());
-    if dirty {
-        ui.label(egui::RichText::new("●").small().color(palette.warning));
-    }
-}
-
-/// 从右向左绘制保存、返回、更多和复制。`ui` 为标签栏右侧，`locale` 为语言，`saved` 表示草稿已有原文件。
-fn tools(ui: &mut egui::Ui, locale: Locale, saved: bool) -> Option<EditorAction> {
+/// 绘制保存、返回和文件操作。`ui` 为页头，`locale` 为语言，`saved` 表示已有原文件，`name_error` 为名称校验结果。
+fn tools(
+    ui: &mut egui::Ui,
+    locale: Locale,
+    saved: bool,
+    name_error: Option<Text>,
+) -> Option<EditorAction> {
     let mut action = None;
     let shortcut = egui::KeyboardShortcut::new(egui::Modifiers::COMMAND, egui::Key::S);
-    if widgets::primary(ui, locale.text(Text::Save))
+    if ui
+        .add_enabled_ui(name_error.is_none(), |ui| {
+            widgets::primary(ui, locale.text(Text::Save))
+        })
+        .inner
+        .on_disabled_hover_text(name_error.map_or("", |key| locale.text(key)))
         .on_hover_text(ui.ctx().format_shortcut(&shortcut))
         .clicked()
     {
@@ -134,22 +146,22 @@ fn tools(ui: &mut egui::Ui, locale: Locale, saved: bool) -> Option<EditorAction>
             action = Some(EditorAction::OpenFolder);
         }
     });
-    if widgets::icon_button(ui, "copy", locale.text(Text::CopyPromptBody)).clicked() {
-        action = Some(EditorAction::Copy);
-    }
     action
 }
 
-/// 显示字数、行数和保存状态。`ui` 为状态栏，`locale` 为语言，`body` 为正文，`saved` 表示已有原文件，`dirty` 表示有未保存修改。
-fn status(ui: &mut egui::Ui, locale: Locale, body: &str, saved: bool, dirty: bool) {
+/// 显示字数、行数和保存状态。`ui` 为状态栏，`locale` 为语言，`library` 提供草稿和文件快照。
+fn status(ui: &mut egui::Ui, locale: Locale, library: &PromptLibrary) {
+    let Some(editor) = &library.editor else {
+        return;
+    };
     let palette = Palette::of(ui);
-    let stats = locale
-        .text(Text::PromptStats)
-        .replace("{chars}", &body.chars().count().to_string())
-        .replace("{lines}", &body.lines().count().max(1).to_string());
-    let (state, color) = if dirty {
+    let stats = locale.prompt_stats(
+        editor.body.chars().count(),
+        editor.body.bytes().filter(|&b| b == b'\n').count() + 1,
+    );
+    let (state, color) = if library.dirty() {
         (Text::PromptUnsaved, palette.warning)
-    } else if saved {
+    } else if editor.original.is_some() {
         (Text::PromptSaved, palette.muted)
     } else {
         (Text::PromptNewDraft, palette.muted)
@@ -165,50 +177,37 @@ fn status(ui: &mut egui::Ui, locale: Locale, body: &str, saved: bool, dirty: boo
     );
 }
 
-/// 绘制多行纯文本输入并为状态栏留出空间。`ui` 为正文区域，`body` 为草稿，`hint` 为空文档提示。
-fn text_area(ui: &mut egui::Ui, body: &mut String, hint: &str) {
-    let remaining = ui.available_height()
-        - ui.text_style_height(&egui::TextStyle::Small)
-        - f32::from(metrics::CARD_PADDING)
-        - ui.spacing().item_spacing.y * 4.0
-        - 6.0;
-    let height = remaining.max(72.0);
-    egui::ScrollArea::vertical()
+/// 绘制纯文本输入。`ui` 为正文区域，`body` 为草稿，`hint` 为空文档提示，`id` 为控件标识，`label` 为标签标识。
+fn text_area(ui: &mut egui::Ui, body: &mut String, hint: &str, id: egui::Id, label: egui::Id) {
+    let height =
+        (ui.available_height() - metrics::CONTROL_HEIGHT - ui.spacing().item_spacing.y).max(72.0);
+    let area = egui::ScrollArea::vertical()
         .id_salt("text_scroll")
         .max_height(height)
         .auto_shrink([false, false])
         .show(ui, |ui| {
             ui.add(
                 egui::TextEdit::multiline(body)
-                    .id_salt("body")
+                    .id(id)
+                    .frame(false)
                     .hint_text(hint)
                     .desired_width(f32::INFINITY)
                     .desired_rows(1)
-                    .min_size(egui::vec2(0.0, height - 2.0))
+                    .min_size(egui::vec2(0.0, height))
                     .margin(egui::Margin::same(metrics::CARD_PADDING)),
-            );
+            )
+            .labelled_by(label);
         });
-}
-
-/// 绘制可勾选的文件属性。`ui` 为工具栏，`marked` 为模板标记，`label` 为属性名称。
-fn template_checkbox(ui: &mut egui::Ui, marked: &mut bool, label: &str) -> bool {
     let palette = Palette::of(ui);
-    ui.scope(|ui| {
-        let states = &mut ui.visuals_mut().widgets;
-        for state in [
-            &mut states.inactive,
-            &mut states.hovered,
-            &mut states.active,
-        ] {
-            state.corner_radius = (metrics::RADIUS / 2).into();
-            state.bg_stroke = egui::Stroke::new(1.0_f32, palette.muted);
-            if *marked {
-                state.bg_fill = palette.accent;
-                state.fg_stroke.color = palette.on_accent;
-            }
-        }
-        ui.checkbox(marked, egui::RichText::new(label).color(palette.text))
-            .changed()
-    })
-    .inner
+    let border = if ui.memory(|m| m.has_focus(id)) {
+        palette.accent
+    } else {
+        palette.border
+    };
+    ui.painter().rect_stroke(
+        area.inner_rect,
+        metrics::RADIUS,
+        egui::Stroke::new(1.0_f32, border),
+        egui::StrokeKind::Inside,
+    );
 }

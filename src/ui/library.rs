@@ -1,6 +1,6 @@
 use super::{
     batch_actions,
-    skill_actions::ActionLayout,
+    skill_actions::{self, ActionLayout, CARD_CONTENT_HEIGHT},
     skill_selection, tag_manager,
     theme::{Palette, metrics},
     widgets,
@@ -75,10 +75,7 @@ pub fn render(app: &mut SkillsCeoApp, ui: &mut egui::Ui) {
             app.clear_filters();
         }
     } else {
-        let width = ui.available_width()
-            - ui.spacing().scroll.allocated_width()
-            - metrics::CARD_PADDING as f32 * 2.0;
-        let actions = ActionLayout::new(app, ui, width);
+        let actions = ActionLayout::new(app, ui);
         ui.spacing_mut().item_spacing.y = 12.0;
         egui::ScrollArea::vertical()
             .id_salt("skill_cards")
@@ -86,8 +83,7 @@ pub fn render(app: &mut SkillsCeoApp, ui: &mut egui::Ui) {
             .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysVisible)
             .show_rows(
                 ui,
-                actions.content_height()
-                    + 2.0 * (f32::from(metrics::ROW_INSET) + metrics::CARD_BORDER),
+                CARD_CONTENT_HEIGHT + 2.0 * (f32::from(metrics::ROW_INSET) + metrics::CARD_BORDER),
                 matches.len(),
                 |ui, rows| {
                     let mut expanded_menu = None;
@@ -405,22 +401,25 @@ fn skill_row(
     actions: &ActionLayout,
 ) -> Option<egui::Rect> {
     widgets::list_row(ui, app.selected_paths.contains(&skill.path), |ui| {
-        ui.set_min_height(actions.content_height());
-        let mut title_left = ui.next_widget_position().x;
-        let expanded_menu = ui
-            .horizontal(|ui| {
-                let width =
-                    (ui.available_width() - actions.width() - ui.spacing().item_spacing.x).max(0.0);
-                title_left = ui
-                    .allocate_ui_with_layout(
-                        egui::vec2(width, metrics::CONTROL_HEIGHT),
-                        egui::Layout::left_to_right(egui::Align::Center),
-                        |ui| skill_heading(app, ui, skill),
-                    )
-                    .inner;
-                actions.render(app, ui, skill)
-            })
-            .inner;
+        ui.set_min_height(CARD_CONTENT_HEIGHT);
+        let locale = app.preferences.locale;
+        let saved = app.preferences.favorites.contains(&skill.hash);
+        let (title_left, (details, favorite)) = egui::Sides::new()
+            .height(metrics::CONTROL_HEIGHT)
+            .shrink_left()
+            .show(
+                ui,
+                |ui| skill_heading(app, ui, skill),
+                |ui| {
+                    let details = ui.button(locale.text(Text::Details)).clicked();
+                    (details, skill_actions::favorite(ui, locale, saved))
+                },
+            );
+        if details {
+            app.dialog = Some(Dialog::Details(skill.id.clone()));
+        } else if favorite {
+            app.toggle_favorite(skill);
+        }
         ui.allocate_ui_with_layout(
             egui::vec2(ui.available_width(), metrics::DESCRIPTION_HEIGHT),
             egui::Layout::top_down(egui::Align::Min),
@@ -431,8 +430,7 @@ fn skill_row(
                 });
             },
         );
-        actions.render_agents(app, ui, skill);
-        expanded_menu
+        actions.footer(app, ui, skill)
     })
 }
 

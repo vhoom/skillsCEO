@@ -28,6 +28,7 @@ impl SkillsCeoApp {
         if entries.is_empty() || self.is_busy() {
             return;
         }
+        self.selected_paths.clear();
         let mut peers = BTreeMap::new();
         for entry in &*entries {
             peers.entry(entry.hash.clone()).or_insert_with(|| {

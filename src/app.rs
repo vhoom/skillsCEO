@@ -35,6 +35,7 @@ mod import;
 mod install_report;
 mod management;
 mod manual_import;
+mod preference_removal;
 mod projects;
 mod prompts;
 mod selection;
@@ -45,8 +46,9 @@ pub use directories::{DirectoryNameForm, DirectoryNameTarget, directory_name_err
 pub use file_operations::AgentRequest;
 pub use import::ImportStage;
 pub use manual_import::ManualImport;
+pub use preference_removal::PreferenceRemoval;
 pub use projects::{ProjectInstructionsForm, ProjectSelection, ProjectView};
-pub use prompts::{PromptLibrary, PromptRoute, PromptSaveForm, PromptSort};
+pub use prompts::{PromptEditor, PromptLibrary, PromptRoute, PromptSort};
 
 /// 一级导航状态。
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
@@ -84,9 +86,10 @@ pub enum Dialog {
     Details(String),
     Warnings,
     AgentReminder(String),
-    PromptName(PromptSaveForm),
+    UnsavedPrompt(PromptRoute),
     ReadPrompt(usize),
     RemovePrompt(usize),
+    RemovePreference(PreferenceRemoval),
     DeleteLocation(Removal),
     DeleteSkills(Arc<[Removal]>),
     DeleteProjectSkill(crate::infrastructure::project::ProjectRemoval),
@@ -557,15 +560,11 @@ impl eframe::App for SkillsCeoApp {
             }
             self.notify(self.text(Text::UnsavedDraft).into(), false);
         } else if context.input(|input| input.viewport().close_requested())
-            && (self.prompts.dirty() || matches!(self.dialog, Some(Dialog::PromptName(_))))
+            && (self.prompts.dirty() || matches!(self.dialog, Some(Dialog::UnsavedPrompt(_))))
         {
             context.send_viewport_cmd(egui::ViewportCommand::CancelClose);
             self.page = Page::Prompts;
-            if let Some(Dialog::PromptName(form)) = &mut self.dialog {
-                form.after = Some(PromptRoute::Close);
-            } else {
-                self.name_prompt(Some(PromptRoute::Close));
-            }
+            self.dialog = Some(Dialog::UnsavedPrompt(PromptRoute::Close));
         }
         if !self.window_centered {
             self.window_centered = ui::window::center(context);
